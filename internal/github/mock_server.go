@@ -6,6 +6,7 @@
 package github
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -25,6 +26,32 @@ type MockConfig struct {
 	Teams    []MockTeam
 	Repos    []MockRepo
 	Rulesets []MockRuleset
+	// OnRulesetWrite, when set, is called with the ruleset id and the decoded
+	// repository_name.include list on every POST/PUT to the rulesets API. It lets
+	// a test observe the include list the controller computed and pushed (the mock
+	// otherwise stores only name/enforcement). Called under the server's state
+	// lock; keep it fast and non-blocking.
+	OnRulesetWrite func(id int64, include []string)
+}
+
+// rulesetWriteBody is the subset of a ruleset create/update payload the mock
+// decodes to surface the pushed repository include list to OnRulesetWrite.
+type rulesetWriteBody struct {
+	Name        string `json:"name"`
+	Enforcement string `json:"enforcement"`
+	Conditions  *struct {
+		RepositoryName *struct {
+			Include []string `json:"include"`
+		} `json:"repository_name"`
+	} `json:"conditions"`
+}
+
+// include extracts the repository_name.include list, or nil when absent.
+func (b rulesetWriteBody) include() []string {
+	if b.Conditions == nil || b.Conditions.RepositoryName == nil {
+		return nil
+	}
+	return b.Conditions.RepositoryName.Include
 }
 
 // MockUser represents a GitHub user for mock purposes.
@@ -58,6 +85,43 @@ type MockRepo struct {
 	Disabled   bool
 	Locked     bool // if true, PUT team-repo returns 422 "This repository is locked and cannot be modified."
 	Teams      []MockTeamWithPermission
+
+	// --- repository-selector fact probes (see internal/facts) ---
+	// Languages is the GitHub linguist map (language -> bytes) served at the
+	// repo's languages_url. nil/empty => the isCode probe sees no code.
+	Languages map[string]int
+	// GHASStatus / SecretScanningStatus populate the security_and_analysis block
+	// in the org-repos listing. "enabled" means on; any other value (incl. "")
+	// means off. When BOTH are empty the block is still emitted (status "disabled")
+	// so the gatherer's hard-fail on an ABSENT block is not tripped; set
+	// OmitSecurityAnalysis to simulate a GHES that drops the block entirely.
+	GHASStatus           string
+	SecretScanningStatus string
+	// OmitSecurityAnalysis, when true, omits the security_and_analysis block from
+	// the listing for this repo — reproducing the GHES behaviour the gatherer
+	// hard-fails on.
+	OmitSecurityAnalysis bool
+	// DepUpdaterFiles are repo-relative Contents paths that exist as files (e.g.
+	// ".github/dependabot.yml", "renovate.json5"). Any path NOT in this set 404s.
+	DepUpdaterFiles []string
+	// HyperspaceReview, when true, serves a .hyperspace/pull_request_bot.json whose
+	// features.review.auto_generate_review is true. When false the file 404s.
+	HyperspaceReview bool
+	// CodeQLDefaultSetupState is the code-scanning/default-setup state. ""/"not-configured"
+	// fall through to the advanced-setup (workflow-file) probe; any other value
+	// (e.g. "configured") is a definite CodeQL yes.
+	CodeQLDefaultSetupState string
+	// CodeQLWorkflowFile, when true, puts a codeql.yml in .github/workflows so the
+	// advanced-setup probe finds it (then the analyses count decides liveness).
+	CodeQLWorkflowFile bool
+	// CodeQLAnalyses is the number of code-scanning analyses on record; >0 proves
+	// an advanced-setup CodeQL workflow actually ran.
+	CodeQLAnalyses int
+	// ProbeFailStatus, when non-zero, makes this repo's fact probes (languages,
+	// code-scanning, contents) return that HTTP status instead of real data. Use a
+	// 5xx to drive the gatherer's per-repo "undetermined" path (fail-safe include)
+	// in controller tests; the repo still lists and classifies at the org level.
+	ProbeFailStatus int
 }
 
 // MockTeamWithPermission pairs a team slug with a permission for a repo.
@@ -69,8 +133,36 @@ type MockTeamWithPermission struct {
 
 // MockRuleset represents a GitHub organization ruleset for mock purposes.
 type MockRuleset struct {
-	ID   int64
-	Name string
+	ID      int64
+	Name    string
+	Include []string // repository_name.include condition; returned by GET so drift/drop-ratchet logic sees live state
+}
+
+// rulesetToMap renders a MockRuleset as the GitHub ruleset JSON shape that
+// go-github's GetRepositoryRuleset decodes, including the live
+// conditions.repository_name.include list. The controller's currentIncludes
+// reads that list back via provider.Get, so persisting and returning it here is
+// what lets the drift / drop-ratchet guards observe live GitHub state in tests.
+func rulesetToMap(rs MockRuleset, org string) map[string]any {
+	include := rs.Include
+	if include == nil {
+		include = []string{}
+	}
+	return map[string]any{
+		"id":          rs.ID,
+		"name":        rs.Name,
+		"source_type": "Organization",
+		"source":      org,
+		"target":      "branch",
+		"enforcement": "active",
+		"conditions": map[string]any{
+			"repository_name": map[string]any{
+				"include":   include,
+				"exclude":   []string{},
+				"protected": false,
+			},
+		},
+	}
 }
 
 // MockTestHelper is a minimal interface satisfied by both *testing.T and
@@ -711,16 +803,42 @@ func registerMockHandlers(mux *http.ServeMux, cfg MockConfig) {
 			snapshot := make([]MockRepo, len(repos))
 			copy(snapshot, repos)
 			stateMu.Unlock()
-			result := make([]map[string]any, 0, len(snapshot))
-			for _, repo := range snapshot {
-				result = append(result, map[string]any{
+			// Honour per_page/page so a client that pages until it sees an empty
+			// array (internal/facts.ListRepos does exactly this) terminates. A
+			// handler that ignored page and returned the full list on every page
+			// would loop that client forever. Defaults mirror the GitHub API
+			// (per_page=30, page=1); an out-of-range page yields an empty array.
+			perPage := 30
+			if v, err := strconv.Atoi(r.URL.Query().Get("per_page")); err == nil && v > 0 {
+				perPage = v
+			}
+			page := 1
+			if v, err := strconv.Atoi(r.URL.Query().Get("page")); err == nil && v > 0 {
+				page = v
+			}
+			start := (page - 1) * perPage
+			end := start + perPage
+			if start > len(snapshot) {
+				start = len(snapshot)
+			}
+			if end > len(snapshot) {
+				end = len(snapshot)
+			}
+			pageRepos := snapshot[start:end]
+			result := make([]map[string]any, 0, len(pageRepos))
+			for _, repo := range pageRepos {
+				entry := map[string]any{
 					"name":       repo.Name,
 					"private":    repo.repoVisibility() != "public",
 					"visibility": repo.repoVisibility(),
 					"full_name":  fmt.Sprintf("%s/%s", org, repo.Name),
 					"archived":   repo.Archived,
 					"disabled":   repo.Disabled,
-				})
+				}
+				if sa := repo.securityAnalysisBlock(); sa != nil {
+					entry["security_and_analysis"] = sa
+				}
+				result = append(result, entry)
 			}
 			writeJSON(w, result)
 		case http.MethodPost:
@@ -795,6 +913,15 @@ func registerMockHandlers(mux *http.ServeMux, cfg MockConfig) {
 		stateMu.Unlock()
 
 		switch {
+		// Fault injection: when ProbeFailStatus is set, every fact probe for this
+		// repo returns that status, driving the gatherer's per-repo "undetermined"
+		// (fail-safe include) path. Placed first so it pre-empts the real handlers.
+		case repoSnapshot != nil && repoSnapshot.ProbeFailStatus != 0 &&
+			(subPath == "languages" ||
+				strings.HasPrefix(subPath, "code-scanning/") ||
+				strings.HasPrefix(subPath, "contents/")):
+			writeJSONError(w, `{"message":"mock: injected probe failure"}`, repoSnapshot.ProbeFailStatus)
+
 		// GET /api/v3/repos/{org}/{repo}
 		case subPath == "" && r.Method == http.MethodGet:
 			if repoSnapshot == nil {
@@ -861,6 +988,52 @@ func registerMockHandlers(mux *http.ServeMux, cfg MockConfig) {
 			}
 			w.WriteHeader(http.StatusNoContent)
 
+		// GET /api/v3/repos/{org}/{repo}/languages  (facts: isCode probe)
+		case subPath == "languages" && r.Method == http.MethodGet:
+			if repoSnapshot == nil {
+				writeJSONError(w, `{"message":"Not Found"}`, http.StatusNotFound)
+				return
+			}
+			langs := repoSnapshot.Languages
+			if langs == nil {
+				langs = map[string]int{}
+			}
+			writeJSON(w, langs)
+
+		// GET /api/v3/repos/{org}/{repo}/code-scanning/default-setup  (facts: hasCodeQL (a))
+		case subPath == "code-scanning/default-setup" && r.Method == http.MethodGet:
+			if repoSnapshot == nil {
+				writeJSONError(w, `{"message":"Not Found"}`, http.StatusNotFound)
+				return
+			}
+			state := repoSnapshot.CodeQLDefaultSetupState
+			if state == "" {
+				state = "not-configured"
+			}
+			writeJSON(w, map[string]any{"state": state})
+
+		// GET /api/v3/repos/{org}/{repo}/code-scanning/analyses  (facts: hasCodeScanningAnalysis)
+		case subPath == "code-scanning/analyses" && r.Method == http.MethodGet:
+			if repoSnapshot == nil {
+				writeJSONError(w, `{"message":"Not Found"}`, http.StatusNotFound)
+				return
+			}
+			n := repoSnapshot.CodeQLAnalyses
+			analyses := make([]map[string]any, 0, n)
+			for i := 0; i < n; i++ {
+				analyses = append(analyses, map[string]any{"id": i + 1})
+			}
+			writeJSON(w, analyses)
+
+		// GET /api/v3/repos/{org}/{repo}/contents/{path}  (facts: dep-updater, hyperspace, codeql workflow dir)
+		case strings.HasPrefix(subPath, "contents/") && r.Method == http.MethodGet:
+			if repoSnapshot == nil {
+				writeJSONError(w, `{"message":"Not Found"}`, http.StatusNotFound)
+				return
+			}
+			contentsPath := strings.TrimPrefix(subPath, "contents/")
+			serveMockContents(w, repoSnapshot, contentsPath)
+
 		default:
 			msg, _ := json.Marshal(map[string]string{"message": fmt.Sprintf("mock: unhandled repos path: %s %s/%s", r.Method, repoName, subPath)})
 			writeJSONError(w, string(msg), http.StatusNotFound)
@@ -898,17 +1071,17 @@ func registerMockHandlers(mux *http.ServeMux, cfg MockConfig) {
 			}
 			writeJSON(w, result)
 		case http.MethodPost:
-			var body struct {
-				Name        string `json:"name"`
-				Enforcement string `json:"enforcement"`
-			}
+			var body rulesetWriteBody
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
 				writeJSONError(w, `{"message":"invalid request body"}`, http.StatusBadRequest)
 				return
 			}
 			id := nextRulesetID
 			nextRulesetID++
-			rulesets = append(rulesets, MockRuleset{ID: id, Name: body.Name})
+			rulesets = append(rulesets, MockRuleset{ID: id, Name: body.Name, Include: body.include()})
+			if cfg.OnRulesetWrite != nil {
+				cfg.OnRulesetWrite(id, body.include())
+			}
 			writeJSONCreated(w, map[string]any{"id": id, "name": body.Name, "enforcement": body.Enforcement})
 		default:
 			writeJSONError(w, `{"message":"method not allowed"}`, http.StatusMethodNotAllowed)
@@ -940,16 +1113,13 @@ func registerMockHandlers(mux *http.ServeMux, cfg MockConfig) {
 		case http.MethodGet:
 			for _, rs := range rulesets {
 				if rs.ID == id {
-					writeJSON(w, map[string]any{"id": rs.ID, "name": rs.Name})
+					writeJSON(w, rulesetToMap(rs, org))
 					return
 				}
 			}
 			writeJSONError(w, `{"message":"ruleset not found"}`, http.StatusNotFound)
 		case http.MethodPut:
-			var body struct {
-				Name        string `json:"name"`
-				Enforcement string `json:"enforcement"`
-			}
+			var body rulesetWriteBody
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				writeJSONError(w, `{"message":"invalid request body"}`, http.StatusBadRequest)
 				return
@@ -958,6 +1128,12 @@ func registerMockHandlers(mux *http.ServeMux, cfg MockConfig) {
 				if rs.ID == id {
 					if body.Name != "" {
 						rulesets[i].Name = body.Name
+					}
+					// Persist the pushed include list so a subsequent GET reflects live
+					// state (drift / drop-ratchet logic reads it back via provider.Get).
+					rulesets[i].Include = body.include()
+					if cfg.OnRulesetWrite != nil {
+						cfg.OnRulesetWrite(id, body.include())
 					}
 					writeJSON(w, map[string]any{"id": rulesets[i].ID, "name": rulesets[i].Name, "enforcement": body.Enforcement})
 					return
@@ -1219,6 +1395,82 @@ func (r MockRepo) repoVisibility() string {
 		return "private"
 	}
 	return "public"
+}
+
+// securityAnalysisBlock returns the security_and_analysis sub-object for the
+// org-repos listing, or nil when the repo is configured to omit it (simulating a
+// GHES that drops the block — which the facts gatherer hard-fails on). An empty
+// status is reported as "disabled" so a repo that simply has GHAS/secret-scanning
+// off still yields a PRESENT block.
+func (r MockRepo) securityAnalysisBlock() map[string]any {
+	if r.OmitSecurityAnalysis {
+		return nil
+	}
+	status := func(s string) string {
+		if s == "" {
+			return "disabled"
+		}
+		return s
+	}
+	return map[string]any{
+		"advanced_security": map[string]any{"status": status(r.GHASStatus)},
+		"secret_scanning":   map[string]any{"status": status(r.SecretScanningStatus)},
+	}
+}
+
+// serveMockContents answers the Contents API for the facts probes. It models
+// exactly the three shapes internal/facts requests:
+//
+//   - directory ".github/workflows": a JSON array of {name,type} entries. A
+//     codeql.yml file entry is present iff CodeQLWorkflowFile is set, so the
+//     advanced-setup CodeQL probe (listDir) can find it. A missing dir 404s.
+//   - file ".hyperspace/pull_request_bot.json": a file object whose base64
+//     content enables auto review iff HyperspaceReview is set; else 404.
+//   - any dep-updater candidate file listed in DepUpdaterFiles: a minimal file
+//     object (the gatherer only checks 200-vs-404 for these); else 404.
+//
+// Anything else 404s, matching the real "config absent" contract the probes rely
+// on (a genuine 404 is a definite false; other errors would be fail-safe).
+func serveMockContents(w http.ResponseWriter, repo *MockRepo, contentsPath string) {
+	fileObject := func(body string) map[string]any {
+		return map[string]any{
+			"type":     "file",
+			"encoding": "base64",
+			"content":  base64.StdEncoding.EncodeToString([]byte(body)),
+		}
+	}
+
+	switch {
+	case contentsPath == ".github/workflows":
+		// Directory listing. Only emit a codeql workflow file when configured.
+		entries := []map[string]any{}
+		if repo.CodeQLWorkflowFile {
+			entries = append(entries, map[string]any{"name": "codeql.yml", "type": "file"})
+		}
+		// A couple of unrelated files so the dir is non-empty and the codeql
+		// detection is a real substring match, not "only entry".
+		entries = append(entries, map[string]any{"name": "ci.yml", "type": "file"})
+		writeJSON(w, entries)
+		return
+
+	case contentsPath == ".hyperspace/pull_request_bot.json":
+		if !repo.HyperspaceReview {
+			writeJSONError(w, `{"message":"Not Found"}`, http.StatusNotFound)
+			return
+		}
+		writeJSON(w, fileObject(`{"features":{"review":{"auto_generate_review":true}}}`))
+		return
+
+	default:
+		// Dep-updater candidate files: present iff listed.
+		for _, f := range repo.DepUpdaterFiles {
+			if f == contentsPath {
+				writeJSON(w, fileObject("# mock dep-updater config\n"))
+				return
+			}
+		}
+		writeJSONError(w, `{"message":"Not Found"}`, http.StatusNotFound)
+	}
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

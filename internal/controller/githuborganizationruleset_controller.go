@@ -18,10 +18,12 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	v1 "github.com/cloudoperators/repo-guard/api/v1"
+	"github.com/cloudoperators/repo-guard/internal/ghrest"
 	"github.com/cloudoperators/repo-guard/internal/github"
 	ghmetrics "github.com/cloudoperators/repo-guard/internal/metrics"
 	gogithub "github.com/google/go-github/v93/github"
@@ -99,16 +101,21 @@ func (r *GithubOrganizationRulesetReconciler) Reconcile(ctx context.Context, req
 		rs.Labels[rulesetLabelDryRun] != rulesetLabelEnabled &&
 		rs.Labels[rulesetLabelAddRuleset] != rulesetLabelDisabled &&
 		rs.Status.LastSyncTime != nil {
-		ttlStr := rs.Labels[rulesetLabelCompletedTTL]
-		if ttlStr != "" {
-			if ttl, parseErr := time.ParseDuration(ttlStr); parseErr == nil && ttl > 0 {
-				if remaining := ttl - time.Since(rs.Status.LastSyncTime.Time); remaining > 0 {
-					// Repopulate the Prometheus gauge from persisted status so metrics
-					// are correct after a controller restart (succeed() is not called on
-					// this path, so the gauge would otherwise be empty until TTL expires).
-					ghmetrics.SetGithubOrganizationRulesetMetrics(rs)
-					return reconcile.Result{RequeueAfter: remaining}, nil
-				}
+		// The short-circuit window is completedTTL when set; selector CRs are
+		// also re-triggered by GithubOrgRepository watches when facts change.
+		ttl := time.Duration(0)
+		if ttlStr := rs.Labels[rulesetLabelCompletedTTL]; ttlStr != "" {
+			if parsed, parseErr := time.ParseDuration(ttlStr); parseErr == nil && parsed > 0 {
+				ttl = parsed
+			}
+		}
+		if ttl > 0 {
+			if remaining := ttl - time.Since(rs.Status.LastSyncTime.Time); remaining > 0 {
+				// Repopulate the Prometheus gauge from persisted status so metrics
+				// are correct after a controller restart (succeed() is not called on
+				// this path, so the gauge would otherwise be empty until TTL expires).
+				ghmetrics.SetGithubOrganizationRulesetMetrics(rs)
+				return reconcile.Result{RequeueAfter: remaining}, nil
 			}
 		}
 	}
@@ -243,16 +250,63 @@ func (r *GithubOrganizationRulesetReconciler) Reconcile(ctx context.Context, req
 		}
 	}
 
+	// Fact-based repository selection (opt-in). When spec.repositorySelector is
+	// set, the controller gathers per-repo facts for the org, evaluates the
+	// selector, and overrides the in-memory conditions.repositoryName.include with
+	// the computed set so the PUT below targets exactly the matching repos. When
+	// the selector is nil this is skipped entirely and behaviour is unchanged.
+	//
+	// This runs BEFORE the dryRun / addRuleset=false early returns so those paths
+	// still gather facts and stamp the observability counts (matched / undetermined
+	// / last-scan), logging the include set that *would* be written.
+	var selResult *selectionResult
+	if rs.Spec.RepositorySelector != nil {
+		res, selErr := r.runSelector(ctx, rs, githubName, orgName, rulesetProvider)
+		if selErr != nil {
+			// A transient rate-limit during gather requeues rather than marking
+			// Failed. The ported ghrest client surfaces a typed RateLimitError
+			// (reliable, no string-matching); honour its Retry-After when present,
+			// else back off conservatively. parseGitHubRateLimitReset still covers
+			// any go-github-shaped rate-limit string that reaches this path.
+			var rlErr *ghrest.RateLimitError
+			if stderrors.As(selErr, &rlErr) {
+				wait := rlErr.RetryAfter
+				if wait <= 0 {
+					wait = time.Hour
+				}
+				return reconcile.Result{RequeueAfter: wait + time.Second}, nil
+			}
+			if resetAt, ok := parseGitHubRateLimitReset(selErr.Error()); ok {
+				return reconcile.Result{RequeueAfter: time.Until(resetAt) + time.Second}, nil
+			}
+			// Repo CRs not yet populated — requeue without backoff so the first
+			// status-update watch event (or this poll) picks it up quickly.
+			var notReady *errSelectorNotReady
+			if stderrors.As(selErr, &notReady) {
+				l.Info("GithubOrgRepository CRs not yet ready; requeuing", "reason", notReady.msg)
+				return reconcile.Result{RequeueAfter: 2 * time.Second}, nil
+			}
+			return r.fail(ctx, rs, "repository selection: "+selErr.Error())
+		}
+		selResult = res
+		applySelectorToSpec(rs, res.targets)
+	}
+
 	// Respect the dry-run label — log what would happen but skip GitHub mutations.
 	if rs.Labels[rulesetLabelDryRun] == rulesetLabelEnabled {
+		if selResult != nil {
+			l.Info("dry-run mode: computed selector targets (not written)",
+				"name", rs.Spec.Name, "matched", selResult.matched,
+				"undetermined", selResult.undetermined, "targetCount", len(selResult.targets))
+		}
 		l.Info("dry-run mode: skipping GitHub ruleset mutations", "name", rs.Spec.Name)
-		return r.succeed(ctx, rs)
+		return r.succeedWithSelection(ctx, rs, selResult)
 	}
 
 	// Respect addRuleset=false — skip create/update but still track TTL and status.
 	if rs.Labels[rulesetLabelAddRuleset] == rulesetLabelDisabled {
 		l.Info("addRuleset=false: skipping GitHub ruleset create/update", "name", rs.Spec.Name)
-		return r.succeed(ctx, rs)
+		return r.succeedWithSelection(ctx, rs, selResult)
 	}
 
 	// Adopt an existing ruleset by name if we don't have an ID yet.
@@ -324,13 +378,16 @@ func (r *GithubOrganizationRulesetReconciler) Reconcile(ctx context.Context, req
 		l.Info("reconciled ruleset", "rulesetID", *rs.Status.RulesetID, "name", rs.Spec.Name)
 	}
 
-	return r.succeed(ctx, rs)
+	return r.succeedWithSelection(ctx, rs, selResult)
 }
 
 // rulesetTTLRequeue returns a non-zero RequeueAfter based on TTL labels.
 // It uses LastSyncTime as the clock so repeated same-state reconciles each get
-// a full interval rather than immediately firing again.
+// rulesetTTLRequeue returns how long to wait before the next reconcile based on
+// the TTL label and time since last sync. Returns 0 when no requeue is needed.
 // failedTTL fires when State==Failed; completedTTL fires when State==Ready.
+// Selector CRs are also re-triggered by GithubOrgRepository watches when facts
+// change, so they do not require a periodic completedTTL to stay current.
 func rulesetTTLRequeue(rs *v1.GithubOrganizationRuleset) time.Duration {
 	var ttlStr string
 	switch rs.Status.State {
@@ -339,11 +396,8 @@ func rulesetTTLRequeue(rs *v1.GithubOrganizationRuleset) time.Duration {
 	case v1.GithubOrganizationRulesetStateReady:
 		ttlStr = rs.Labels[rulesetLabelCompletedTTL]
 	}
-	if ttlStr == "" {
-		return 0
-	}
 	ttl, err := time.ParseDuration(ttlStr)
-	if err != nil || ttl <= 0 {
+	if ttlStr == "" || err != nil || ttl <= 0 {
 		return 0
 	}
 	// Use LastSyncTime as the clock. This is stamped on every reconcile
@@ -409,7 +463,7 @@ func (r *GithubOrganizationRulesetReconciler) fail(ctx context.Context, rs *v1.G
 }
 
 // succeed marks the resource as Ready and schedules a TTL requeue if configured.
-func (r *GithubOrganizationRulesetReconciler) succeed(ctx context.Context, rs *v1.GithubOrganizationRuleset) (reconcile.Result, error) {
+func (r *GithubOrganizationRulesetReconciler) succeed(ctx context.Context, rs *v1.GithubOrganizationRuleset, sel *selectionResult) (reconcile.Result, error) {
 	// Capture the generation of the reconciled snapshot before fetching latest,
 	// so ObservedGeneration reflects the spec that was actually applied.
 	reconciledGeneration := rs.Generation
@@ -423,6 +477,18 @@ func (r *GithubOrganizationRulesetReconciler) succeed(ctx context.Context, rs *v
 		latest.Status.ObservedGeneration = reconciledGeneration
 		now := metav1.Now()
 		latest.Status.LastSyncTime = &now
+		// Stamp the fact-based selection observability counts on the SAME object
+		// that gets written. These must be applied to latest (re-fetched inside
+		// the retry), not to rs, because this closure overwrites the status we
+		// then push and copies it back onto rs — stamping rs beforehand would be
+		// discarded here. nil sel (selector absent) leaves the counts untouched.
+		if sel != nil {
+			matched, undetermined := sel.matched, sel.undetermined
+			scannedAt := metav1.NewTime(sel.scannedAt)
+			latest.Status.MatchedRepositoryCount = &matched
+			latest.Status.UndeterminedRepositoryCount = &undetermined
+			latest.Status.LastFactScanTime = &scannedAt
+		}
 		setRulesetCondition(latest, metav1.Condition{
 			Type:               "Ready",
 			Status:             metav1.ConditionTrue,
@@ -490,8 +556,36 @@ func setRulesetCondition(rs *v1.GithubOrganizationRuleset, cond metav1.Condition
 func (r *GithubOrganizationRulesetReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1.GithubOrganizationRuleset{}).
+		Watches(&v1.GithubOrgRepository{}, handler.EnqueueRequestsFromMapFunc(r.orgRepositoryToRulesets)).
 		WithOptions(controller.Options{MaxConcurrentReconciles: r.MaxConcurrentReconciles}).
 		Complete(r)
+}
+
+// orgRepositoryToRulesets maps a GithubOrgRepository change to the
+// GithubOrganizationRuleset CRs in the same namespace that have a
+// repositorySelector and target the same githubName + org.
+func (r *GithubOrganizationRulesetReconciler) orgRepositoryToRulesets(ctx context.Context, obj client.Object) []reconcile.Request {
+	repo, ok := obj.(*v1.GithubOrgRepository)
+	if !ok {
+		return nil
+	}
+	var rsList v1.GithubOrganizationRulesetList
+	if err := r.List(ctx, &rsList, client.InNamespace(obj.GetNamespace())); err != nil {
+		return nil
+	}
+	var reqs []reconcile.Request
+	for _, rs := range rsList.Items {
+		if rs.Spec.RepositorySelector == nil {
+			continue
+		}
+		if rs.Spec.Github != repo.Spec.GithubName || rs.Spec.Organization != repo.Spec.Organization {
+			continue
+		}
+		reqs = append(reqs, reconcile.Request{
+			NamespacedName: types.NamespacedName{Namespace: rs.Namespace, Name: rs.Name},
+		})
+	}
+	return reqs
 }
 
 func containsString(slice []string, s string) bool {

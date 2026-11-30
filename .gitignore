@@ -31,3 +31,9 @@ internal/controller/test.env
 /hack/*/checker.env
 /hack/e2e/.kubeconfig_repo-guard
 /.junie/memory/
+
+# Serena AI assistant state — not project artefacts
+/.serena/
+
+# factscan compiled binary (built by go build ./hack/factscan or go build ./...)
+/factscan
