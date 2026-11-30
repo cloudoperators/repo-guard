@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"net/http/httptest"
 	"os"
+	"sync"
 
 	internalgithub "github.com/cloudoperators/repo-guard/internal/github"
 	. "github.com/onsi/ginkgo/v2"
@@ -17,6 +18,33 @@ import (
 
 // mockGitHubServer is the running mock server for the suite; non-nil in mock mode.
 var mockGitHubServer *httptest.Server
+
+// rulesetWriteCaptor records the repository include list the controller pushes on
+// every ruleset POST/PUT, so the selector controller specs can assert the
+// computed targets reached GitHub (the mock stores only name/enforcement
+// otherwise). Keyed by ruleset id; guarded by its own mutex because the mock
+// invokes the hook from the reconcile goroutine.
+var rulesetWriteCaptor = struct {
+	mu   sync.Mutex
+	last map[int64][]string
+}{last: map[int64][]string{}}
+
+// recordRulesetWrite is the OnRulesetWrite hook installed on the mock config.
+func recordRulesetWrite(id int64, include []string) {
+	rulesetWriteCaptor.mu.Lock()
+	defer rulesetWriteCaptor.mu.Unlock()
+	cp := append([]string(nil), include...)
+	rulesetWriteCaptor.last[id] = cp
+}
+
+// lastRulesetInclude returns the most recently pushed include list for a ruleset
+// id and whether any write was captured for it.
+func lastRulesetInclude(id int64) ([]string, bool) {
+	rulesetWriteCaptor.mu.Lock()
+	defer rulesetWriteCaptor.mu.Unlock()
+	v, ok := rulesetWriteCaptor.last[id]
+	return append([]string(nil), v...), ok
+}
 
 // isMockMode returns true when GITHUB_MOCK is "true" (the default for CI and
 // local runs without real credentials).
@@ -49,7 +77,8 @@ func startMockGitHubServer() {
 	By("starting mock GitHub HTTP server")
 
 	cfg := internalgithub.MockConfig{
-		Org: TEST_ENV["ORGANIZATION"],
+		Org:            TEST_ENV["ORGANIZATION"],
+		OnRulesetWrite: recordRulesetWrite,
 		Members: []internalgithub.MockUser{
 			{Login: TEST_ENV["USER_0_GITHUB_USERNAME"], ID: mustParseInt64("USER_0_GITHUB_USERID", 1)},
 			{Login: TEST_ENV["USER_1_GITHUB_USERNAME"], ID: mustParseInt64("USER_1_GITHUB_USERID", 2)},
@@ -90,6 +119,56 @@ func startMockGitHubServer() {
 			// Locked repo — GitHub returns 422 "This repository is locked and cannot
 			// be modified." for team-add; the controller must skip, not fail.
 			{Name: TEST_LOCKED_REPO, Private: false, Locked: true},
+
+			// --- repository-selector fixtures (facts-bearing) ---
+			// Consumed only by the selector controller specs via the fact gatherer.
+			// Prefixed "selfix-" so they never collide with the repo/team specs,
+			// which address repos by their own distinct names. Each carries the
+			// facts its name implies so an is_code / coverage selector has a
+			// deterministic expected include set.
+			{
+				Name:                 "selfix-code-covered",
+				Languages:            map[string]int{"Go": 10000},
+				GHASStatus:           "enabled",
+				SecretScanningStatus: "enabled",
+				DepUpdaterFiles:      []string{"renovate.json5"},
+				CodeQLWorkflowFile:   true,
+				CodeQLAnalyses:       1,
+			},
+			{
+				Name:      "selfix-code-bare",
+				Languages: map[string]int{"Python": 5000},
+			},
+			{
+				Name:      "selfix-docs-only",
+				Languages: map[string]int{"Markdown": 8000, "YAML": 2000},
+			},
+			{
+				Name:            "selfix-code-depupdater",
+				Languages:       map[string]int{"Java": 3000},
+				DepUpdaterFiles: []string{".github/dependabot.yml"},
+			},
+			// selfix-probe-fail lists and classifies at the org level, but its
+			// per-repo fact probes (languages / code-scanning / contents) return
+			// 500, driving the gatherer's "undetermined" path. An undetermined repo
+			// is fail-safe-included regardless of the selector, so it appears in
+			// every selector's include set and bumps UndeterminedRepositoryCount.
+			{
+				Name:            "selfix-probe-fail",
+				Languages:       map[string]int{"Go": 9000},
+				ProbeFailStatus: 500,
+			},
+			// selfix-drop-1..6 match has_dep_updater but NOT is_code (no language,
+			// just a dep-updater file). They exist only to give the drop-ratchet
+			// spec a large current include set that a narrower selector then
+			// shrinks past the 20% threshold. They are invisible to the is_code
+			// specs above (is_code=false, determined → excluded).
+			{Name: "selfix-drop-1", DepUpdaterFiles: []string{".github/dependabot.yml"}},
+			{Name: "selfix-drop-2", DepUpdaterFiles: []string{".github/dependabot.yml"}},
+			{Name: "selfix-drop-3", DepUpdaterFiles: []string{".github/dependabot.yml"}},
+			{Name: "selfix-drop-4", DepUpdaterFiles: []string{".github/dependabot.yml"}},
+			{Name: "selfix-drop-5", DepUpdaterFiles: []string{".github/dependabot.yml"}},
+			{Name: "selfix-drop-6", DepUpdaterFiles: []string{".github/dependabot.yml"}},
 		},
 	}
 

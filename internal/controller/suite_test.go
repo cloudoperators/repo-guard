@@ -219,6 +219,7 @@ var _ = BeforeSuite(func() {
 	Expect((&StaticMemberProviderReconciler{Client: k8sManager.GetClient()}).SetupWithManager(k8sManager)).To(Succeed())
 	Expect((&ClusterStaticMemberProviderReconciler{Client: k8sManager.GetClient()}).SetupWithManager(k8sManager)).To(Succeed())
 	Expect((&GithubOrganizationRulesetReconciler{Client: k8sManager.GetClient(), MaxConcurrentReconciles: 5}).SetupWithManager(k8sManager)).To(Succeed())
+	Expect((&GithubOrgRepositoryReconciler{Client: k8sManager.GetClient(), Scheme: k8sManager.GetScheme(), MaxConcurrentReconciles: 5, FactsClientMaxRetries: 1}).SetupWithManager(k8sManager)).To(Succeed())
 
 	started := make(chan struct{})
 	go func() {
