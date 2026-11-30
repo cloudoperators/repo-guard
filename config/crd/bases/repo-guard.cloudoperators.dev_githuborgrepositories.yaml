@@ -1,0 +1,167 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.20.1
+  name: githuborgrepositories.repo-guard.cloudoperators.dev
+spec:
+  group: repo-guard.cloudoperators.dev
+  names:
+    kind: GithubOrgRepository
+    listKind: GithubOrgRepositoryList
+    plural: githuborgrepositories
+    singular: githuborgrepository
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.githubName
+      name: Github
+      type: string
+    - jsonPath: .spec.organization
+      name: Org
+      type: string
+    - jsonPath: .spec.name
+      name: Repo
+      type: string
+    - jsonPath: .status.scanState
+      name: State
+      type: string
+    - jsonPath: .status.lastScanTime
+      name: Last Scan
+      type: date
+    name: v1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          GithubOrgRepository represents a single GitHub repository whose facts
+          (security posture, tooling, language classification) have been gathered by
+          the GithubOrgRepository controller. One CR is created per repository per
+          GitHub organisation. GithubOrganizationRuleset controllers with a
+          repositorySelector read from these CRs instead of calling the GitHub API
+          directly, so facts are durable, inspectable, and decoupled from the ruleset
+          reconcile cadence.
+
+          CRs are owned by the GithubOrganization CR for their org and are
+          garbage-collected automatically when that CR is deleted.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              GithubOrgRepositorySpec identifies the repository. Fields are immutable after
+              creation — the controller uses them to derive the CR name and API endpoint.
+            properties:
+              githubName:
+                description: |-
+                  GithubName is the name of the Github CR that owns the GitHub App
+                  installation used to scan this repository.
+                minLength: 1
+                type: string
+              name:
+                description: Name is the repository name (without the org prefix).
+                minLength: 1
+                type: string
+              organization:
+                description: Organization is the GitHub organization that owns the
+                  repository.
+                minLength: 1
+                type: string
+            required:
+            - githubName
+            - name
+            - organization
+            type: object
+          status:
+            description: |-
+              GithubOrgRepositoryStatus is the observed state of a GithubOrgRepository.
+              Populated by the GithubOrgRepository controller after each fact scan.
+            properties:
+              lastError:
+                description: |-
+                  LastError is the error message from the most recent failed or
+                  undetermined scan. Empty when ScanState is Ready.
+                type: string
+              lastScanTime:
+                description: LastScanTime is when the most recent fact scan completed.
+                format: date-time
+                type: string
+              scanState:
+                description: ScanState is the outcome of the most recent fact scan.
+                enum:
+                - Ready
+                - Undetermined
+                - Failed
+                type: string
+              traits:
+                description: |-
+                  Traits holds the boolean security and tooling traits gathered from the
+                  GitHub API. Only valid when ScanState is Ready.
+                properties:
+                  archived:
+                    description: |-
+                      Archived is true when the repository is archived on GitHub.
+                      Corresponds to the archived predicate.
+                    type: boolean
+                  codeqlEnabled:
+                    description: |-
+                      CodeQLEnabled is true when CodeQL code scanning is configured (default
+                      or advanced setup, or at least one analysis on record).
+                      Corresponds to the codeql predicate.
+                    type: boolean
+                  ghasEnabled:
+                    description: |-
+                      GHASEnabled is true when GitHub Advanced Security is enabled.
+                      Corresponds to the ghas_enabled predicate.
+                    type: boolean
+                  hasDepUpdater:
+                    description: |-
+                      HasDepUpdater is true when the repository has a Dependabot or Renovate
+                      configuration file. Corresponds to the has_dep_updater predicate.
+                    type: boolean
+                  hyperspaceBot:
+                    description: |-
+                      HyperspaceBot is true when the Hyperspace review bot is configured.
+                      Corresponds to the hyperspace_review predicate.
+                    type: boolean
+                  isCode:
+                    description: |-
+                      IsCode is true when the repository's dominant language is a real
+                      programming language (not Markdown, YAML, or similar config/doc
+                      languages). Corresponds to the is_code predicate.
+                    type: boolean
+                  secretScanningOn:
+                    description: |-
+                      SecretScanningOn is true when GitHub secret scanning is enabled.
+                      Corresponds to the secret_scanning predicate.
+                    type: boolean
+                required:
+                - archived
+                - codeqlEnabled
+                - ghasEnabled
+                - hasDepUpdater
+                - hyperspaceBot
+                - isCode
+                - secretScanningOn
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

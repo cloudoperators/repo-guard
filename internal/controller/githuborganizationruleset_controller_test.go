@@ -576,6 +576,325 @@ var _ = Describe("GithubOrganizationRuleset controller", func() {
 		defer func() { _ = resp.Body.Close() }()
 		Expect(resp.StatusCode).To(Equal(http.StatusOK), "ruleset should still exist in GitHub after CR deletion with removeRuleset=false")
 	})
+
+	// --- repository-selector (fact-based targeting) ---
+	// These run in mock mode only: they depend on the facts-bearing selfix-*
+	// repositories wired into the suite mock (suite_mock_test.go) and on the
+	// OnRulesetWrite capture hook that records the include list pushed to GitHub.
+
+	// isCodeSelector returns a selector matching repositories whose detected
+	// languages include a real programming language (the is_code predicate).
+	isCodeSelectorSpec := func() *repoguardsapv1.RepositorySelector {
+		p := repoguardsapv1.RepoPredicate("is_code")
+		return &repoguardsapv1.RepositorySelector{
+			Match: repoguardsapv1.RepoCondition{Predicate: &p},
+		}
+	}
+
+	It("selector computes the include list from facts and pushes it to GitHub", func() {
+		if !isMockMode() {
+			Skip("requires the mock server's facts-bearing selfix-* repositories")
+		}
+		rulesetName := "test-sel-code-" + uniqueID
+		rsResourceName := "ruleset-sel-code-" + uniqueID
+
+		rs := &repoguardsapv1.GithubOrganizationRuleset{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      rsResourceName,
+				Namespace: uniqueNamespace,
+			},
+			Spec: repoguardsapv1.GithubOrganizationRulesetSpec{
+				Github:             uniqueGithubName,
+				Organization:       orgName,
+				Name:               rulesetName,
+				Target:             repoguardsapv1.RulesetTargetBranch,
+				Enforcement:        repoguardsapv1.RulesetEnforcementActive,
+				RepositorySelector: isCodeSelectorSpec(),
+			},
+		}
+		Expect(ensureResourceCreated(ctx, rs)).To(Succeed())
+		DeferCleanup(func() { _ = deleteIgnoreNotFound(ctx, k8sClient, rs) })
+
+		var rulesetID int64
+		Eventually(func() repoguardsapv1.GithubOrganizationRulesetState {
+			cur := &repoguardsapv1.GithubOrganizationRuleset{}
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: uniqueNamespace, Name: rsResourceName}, cur); err != nil {
+				return ""
+			}
+			if cur.Status.RulesetID != nil {
+				rulesetID = *cur.Status.RulesetID
+			}
+			return cur.Status.State
+		}, 3*timeout, interval).Should(Equal(repoguardsapv1.GithubOrganizationRulesetStateReady))
+
+		Expect(rulesetID).To(BeNumerically(">", 0))
+
+		// The include list pushed to GitHub is exactly the code-bearing selfix
+		// repos, plus selfix-probe-fail (its fact probes 5xx, so it is
+		// undetermined and fail-safe-included regardless of selector). The
+		// docs-only repo and the fact-less default repos are excluded.
+		include, ok := lastRulesetInclude(rulesetID)
+		Expect(ok).To(BeTrue(), "a ruleset write should have been captured")
+		Expect(include).To(ConsistOf("selfix-code-bare", "selfix-code-covered", "selfix-code-depupdater", "selfix-probe-fail"))
+
+		// Status observability counts are stamped.
+		cur := &repoguardsapv1.GithubOrganizationRuleset{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: uniqueNamespace, Name: rsResourceName}, cur)).To(Succeed())
+		Expect(cur.Status.MatchedRepositoryCount).NotTo(BeNil())
+		Expect(*cur.Status.MatchedRepositoryCount).To(Equal(3))
+		Expect(cur.Status.UndeterminedRepositoryCount).NotTo(BeNil())
+		Expect(*cur.Status.UndeterminedRepositoryCount).To(Equal(1))
+		Expect(cur.Status.LastFactScanTime).NotTo(BeNil())
+	})
+
+	It("selector honours the exclude carve-out", func() {
+		if !isMockMode() {
+			Skip("requires the mock server's facts-bearing selfix-* repositories")
+		}
+		rulesetName := "test-sel-excl-" + uniqueID
+		rsResourceName := "ruleset-sel-excl-" + uniqueID
+
+		sel := isCodeSelectorSpec()
+		sel.Exclude = []string{"selfix-code-bare"}
+
+		rs := &repoguardsapv1.GithubOrganizationRuleset{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      rsResourceName,
+				Namespace: uniqueNamespace,
+			},
+			Spec: repoguardsapv1.GithubOrganizationRulesetSpec{
+				Github:             uniqueGithubName,
+				Organization:       orgName,
+				Name:               rulesetName,
+				Target:             repoguardsapv1.RulesetTargetBranch,
+				Enforcement:        repoguardsapv1.RulesetEnforcementActive,
+				RepositorySelector: sel,
+			},
+		}
+		Expect(ensureResourceCreated(ctx, rs)).To(Succeed())
+		DeferCleanup(func() { _ = deleteIgnoreNotFound(ctx, k8sClient, rs) })
+
+		var rulesetID int64
+		Eventually(func() repoguardsapv1.GithubOrganizationRulesetState {
+			cur := &repoguardsapv1.GithubOrganizationRuleset{}
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: uniqueNamespace, Name: rsResourceName}, cur); err != nil {
+				return ""
+			}
+			if cur.Status.RulesetID != nil {
+				rulesetID = *cur.Status.RulesetID
+			}
+			return cur.Status.State
+		}, 3*timeout, interval).Should(Equal(repoguardsapv1.GithubOrganizationRulesetStateReady))
+
+		include, ok := lastRulesetInclude(rulesetID)
+		Expect(ok).To(BeTrue())
+		// selfix-probe-fail is undetermined (5xx probes) → always fail-safe-included.
+		Expect(include).To(ConsistOf("selfix-code-covered", "selfix-code-depupdater", "selfix-probe-fail"))
+		Expect(include).NotTo(ContainElement("selfix-code-bare"), "excluded repo must never be included")
+	})
+
+	It("selector with dryRun=true computes counts but makes no GitHub write", func() {
+		if !isMockMode() {
+			Skip("requires the mock server's facts-bearing selfix-* repositories")
+		}
+		rulesetName := "test-sel-dry-" + uniqueID
+		rsResourceName := "ruleset-sel-dry-" + uniqueID
+
+		rs := &repoguardsapv1.GithubOrganizationRuleset{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      rsResourceName,
+				Namespace: uniqueNamespace,
+				Labels: map[string]string{
+					"repo-guard.cloudoperators.dev/dryRun": "true",
+				},
+			},
+			Spec: repoguardsapv1.GithubOrganizationRulesetSpec{
+				Github:             uniqueGithubName,
+				Organization:       orgName,
+				Name:               rulesetName,
+				Target:             repoguardsapv1.RulesetTargetBranch,
+				Enforcement:        repoguardsapv1.RulesetEnforcementActive,
+				RepositorySelector: isCodeSelectorSpec(),
+			},
+		}
+		Expect(ensureResourceCreated(ctx, rs)).To(Succeed())
+		DeferCleanup(func() { _ = deleteIgnoreNotFound(ctx, k8sClient, rs) })
+
+		Eventually(func() repoguardsapv1.GithubOrganizationRulesetState {
+			cur := &repoguardsapv1.GithubOrganizationRuleset{}
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: uniqueNamespace, Name: rsResourceName}, cur); err != nil {
+				return ""
+			}
+			return cur.Status.State
+		}, 3*timeout, interval).Should(Equal(repoguardsapv1.GithubOrganizationRulesetStateReady))
+
+		cur := &repoguardsapv1.GithubOrganizationRuleset{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: uniqueNamespace, Name: rsResourceName}, cur)).To(Succeed())
+		// dryRun: no ruleset created in GitHub...
+		Expect(cur.Status.RulesetID).To(BeNil(), "dryRun must not create a ruleset in GitHub")
+		// ...but the fact-based counts are still computed and stamped.
+		Expect(cur.Status.MatchedRepositoryCount).NotTo(BeNil())
+		Expect(*cur.Status.MatchedRepositoryCount).To(Equal(3))
+		Expect(cur.Status.LastFactScanTime).NotTo(BeNil())
+	})
+
+	It("fail-safe-includes a repository whose fact probes error (undetermined)", func() {
+		if !isMockMode() {
+			Skip("requires the mock server's facts-bearing selfix-* repositories")
+		}
+		rulesetName := "test-sel-undet-" + uniqueID
+		rsResourceName := "ruleset-sel-undet-" + uniqueID
+
+		rs := &repoguardsapv1.GithubOrganizationRuleset{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      rsResourceName,
+				Namespace: uniqueNamespace,
+			},
+			Spec: repoguardsapv1.GithubOrganizationRulesetSpec{
+				Github:             uniqueGithubName,
+				Organization:       orgName,
+				Name:               rulesetName,
+				Target:             repoguardsapv1.RulesetTargetBranch,
+				Enforcement:        repoguardsapv1.RulesetEnforcementActive,
+				RepositorySelector: isCodeSelectorSpec(),
+			},
+		}
+		Expect(ensureResourceCreated(ctx, rs)).To(Succeed())
+		DeferCleanup(func() { _ = deleteIgnoreNotFound(ctx, k8sClient, rs) })
+
+		var rulesetID int64
+		Eventually(func() repoguardsapv1.GithubOrganizationRulesetState {
+			cur := &repoguardsapv1.GithubOrganizationRuleset{}
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: uniqueNamespace, Name: rsResourceName}, cur); err != nil {
+				return ""
+			}
+			if cur.Status.RulesetID != nil {
+				rulesetID = *cur.Status.RulesetID
+			}
+			return cur.Status.State
+		}, 3*timeout, interval).Should(Equal(repoguardsapv1.GithubOrganizationRulesetStateReady))
+
+		// selfix-probe-fail's per-repo probes 5xx → it cannot be classified →
+		// undetermined → fail-safe-included even though is_code could never be
+		// proven for it.
+		include, ok := lastRulesetInclude(rulesetID)
+		Expect(ok).To(BeTrue())
+		Expect(include).To(ContainElement("selfix-probe-fail"), "an undetermined repo must be fail-safe-included")
+
+		cur := &repoguardsapv1.GithubOrganizationRuleset{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: uniqueNamespace, Name: rsResourceName}, cur)).To(Succeed())
+		Expect(cur.Status.UndeterminedRepositoryCount).NotTo(BeNil())
+		Expect(*cur.Status.UndeterminedRepositoryCount).To(BeNumerically(">=", 1),
+			"the 5xx-probing repo must count as undetermined")
+	})
+
+	// The drop-ratchet specs are two-phase: a broad selector first seeds a large
+	// include list on GitHub (via the mock, which now persists and returns the
+	// pushed include on GET), then a narrow selector tries to shrink it past the
+	// 20% drop threshold. The guard refuses unless forceRulesetTargets=true.
+	// has_dep_updater is used for the broad phase because the selfix-drop-* repos
+	// match it (and NOT is_code), keeping these fixtures out of the is_code specs.
+	depUpdaterSelectorSpec := func() *repoguardsapv1.RepositorySelector {
+		p := repoguardsapv1.RepoPredicate("has_dep_updater")
+		return &repoguardsapv1.RepositorySelector{
+			Match: repoguardsapv1.RepoCondition{Predicate: &p},
+		}
+	}
+	// archivedSelectorSpec matches none of the selfix repos (none are archived),
+	// so switching to it removes the entire has_dep_updater set — a >20% drop.
+	archivedSelectorSpec := func() *repoguardsapv1.RepositorySelector {
+		p := repoguardsapv1.RepoPredicate("archived")
+		return &repoguardsapv1.RepositorySelector{
+			Match: repoguardsapv1.RepoCondition{Predicate: &p},
+		}
+	}
+
+	It("drop-ratchet refuses an over-large removal (Failed), and forceRulesetTargets overrides it", func() {
+		if !isMockMode() {
+			Skip("requires the mock server's facts-bearing selfix-* repositories")
+		}
+		rulesetName := "test-sel-drop-" + uniqueID
+		rsResourceName := "ruleset-sel-drop-" + uniqueID
+
+		// Phase 1: broad has_dep_updater selector seeds a large include set.
+		rs := &repoguardsapv1.GithubOrganizationRuleset{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      rsResourceName,
+				Namespace: uniqueNamespace,
+			},
+			Spec: repoguardsapv1.GithubOrganizationRulesetSpec{
+				Github:             uniqueGithubName,
+				Organization:       orgName,
+				Name:               rulesetName,
+				Target:             repoguardsapv1.RulesetTargetBranch,
+				Enforcement:        repoguardsapv1.RulesetEnforcementActive,
+				RepositorySelector: depUpdaterSelectorSpec(),
+			},
+		}
+		Expect(ensureResourceCreated(ctx, rs)).To(Succeed())
+		DeferCleanup(func() { _ = deleteIgnoreNotFound(ctx, k8sClient, rs) })
+
+		var rulesetID int64
+		Eventually(func() repoguardsapv1.GithubOrganizationRulesetState {
+			cur := &repoguardsapv1.GithubOrganizationRuleset{}
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: uniqueNamespace, Name: rsResourceName}, cur); err != nil {
+				return ""
+			}
+			if cur.Status.RulesetID != nil {
+				rulesetID = *cur.Status.RulesetID
+			}
+			return cur.Status.State
+		}, 3*timeout, interval).Should(Equal(repoguardsapv1.GithubOrganizationRulesetStateReady))
+		Expect(rulesetID).To(BeNumerically(">", 0))
+
+		// Sanity: the seeded set is large (dep-updater repos + undetermined).
+		seeded, ok := lastRulesetInclude(rulesetID)
+		Expect(ok).To(BeTrue())
+		Expect(len(seeded)).To(BeNumerically(">=", 7), "broad selector should seed a large include set")
+
+		// Phase 2: switch to the archived selector (matches none). The recompute
+		// would remove nearly the whole set → drop-ratchet refuses → Failed.
+		Eventually(func() error {
+			cur := &repoguardsapv1.GithubOrganizationRuleset{}
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: uniqueNamespace, Name: rsResourceName}, cur); err != nil {
+				return err
+			}
+			cur.Spec.RepositorySelector = archivedSelectorSpec()
+			return k8sClient.Update(ctx, cur)
+		}, timeout, interval).Should(Succeed())
+
+		Eventually(func() repoguardsapv1.GithubOrganizationRulesetState {
+			cur := &repoguardsapv1.GithubOrganizationRuleset{}
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: uniqueNamespace, Name: rsResourceName}, cur); err != nil {
+				return ""
+			}
+			return cur.Status.State
+		}, 3*timeout, interval).Should(Equal(repoguardsapv1.GithubOrganizationRulesetStateFailed),
+			"a >20%% removal without force must mark the CR Failed")
+
+		// Phase 3: set forceRulesetTargets=true → the guard is bypassed and the
+		// narrow selector is applied, returning the CR to Ready.
+		Eventually(func() error {
+			cur := &repoguardsapv1.GithubOrganizationRuleset{}
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: uniqueNamespace, Name: rsResourceName}, cur); err != nil {
+				return err
+			}
+			if cur.Labels == nil {
+				cur.Labels = map[string]string{}
+			}
+			cur.Labels["repo-guard.cloudoperators.dev/forceRulesetTargets"] = "true"
+			return k8sClient.Update(ctx, cur)
+		}, timeout, interval).Should(Succeed())
+
+		Eventually(func() repoguardsapv1.GithubOrganizationRulesetState {
+			cur := &repoguardsapv1.GithubOrganizationRuleset{}
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: uniqueNamespace, Name: rsResourceName}, cur); err != nil {
+				return ""
+			}
+			return cur.Status.State
+		}, 3*timeout, interval).Should(Equal(repoguardsapv1.GithubOrganizationRulesetStateReady),
+			"forceRulesetTargets=true must bypass the drop-ratchet and reach Ready")
+	})
 })
 
 var _ = Describe("rulesetTTLRequeue", func() {
@@ -642,5 +961,10 @@ var _ = Describe("rulesetTTLRequeue", func() {
 		dReady := rulesetTTLRequeue(ready)
 		Expect(dFailed).To(BeNumerically(">", 5*time.Hour+59*time.Minute))
 		Expect(dReady).To(BeNumerically(">", 71*time.Hour+59*time.Minute))
+	})
+
+	It("a NON-selector CR with no completedTTL still requeues 0 (behaviour unchanged)", func() {
+		rs := makeRS(repoguardsapv1.GithubOrganizationRulesetStateReady, nil, "1s")
+		Expect(rulesetTTLRequeue(rs)).To(Equal(time.Duration(0)))
 	})
 })

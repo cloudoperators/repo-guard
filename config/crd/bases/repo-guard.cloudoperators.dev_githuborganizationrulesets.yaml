@@ -164,6 +164,1330 @@ spec:
                 description: Organization is the GitHub organization to manage the
                   ruleset in.
                 type: string
+              repositorySelector:
+                description: |-
+                  RepositorySelector opts this ruleset into fact-based repository targeting.
+                  When set, the controller computes conditions.repositoryName.include from
+                  gathered repository facts instead of a static list. Mutually exclusive with
+                  a non-empty conditions.repositoryName.include (rejected at admission).
+
+                  Fact gathering requires the GitHub App installation to have read access to:
+                  repository Metadata, Contents (dependency-updater / Hyperspace / CodeQL
+                  workflow probes), Code scanning alerts (CodeQL analyses), and
+                  Administration or security_and_analysis visibility (GHAS / secret scanning).
+                properties:
+                  dropThresholdPercent:
+                    description: |-
+                      DropThresholdPercent guards against an over-large removal: if a recompute
+                      would drop more than this percentage of the current include list the
+                      controller refuses to write unless forced. 0 uses the controller default (20).
+                    maximum: 100
+                    minimum: 0
+                    type: integer
+                  exclude:
+                    description: |-
+                      Exclude lists repository names that are NEVER included, even via the
+                      fail-safe fallback for repositories that could not be classified.
+                    items:
+                      type: string
+                    maxItems: 2000
+                    type: array
+                    x-kubernetes-list-type: set
+                  match:
+                    description: Match is the predicate tree a repository must satisfy
+                      to be included.
+                    properties:
+                      allOf:
+                        description: AllOf matches when every nested condition matches.
+                        items:
+                          description: |-
+                            RepoConditionL2 is the second nesting level of a repository-selector predicate
+                            tree. Its allOf/anyOf/not reference the next-deeper level (L3). Exactly one of
+                            allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                          properties:
+                            allOf:
+                              description: AllOf matches when every nested condition
+                                matches.
+                              items:
+                                description: |-
+                                  RepoConditionL3 is the third nesting level of a repository-selector predicate
+                                  tree. Its allOf/anyOf/not reference the next-deeper level (L4). Exactly one of
+                                  allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                                properties:
+                                  allOf:
+                                    description: AllOf matches when every nested condition
+                                      matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  anyOf:
+                                    description: AnyOf matches when at least one nested
+                                      condition matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  not:
+                                    description: Not negates the nested condition
+                                      (full subtree negation).
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  predicate:
+                                    description: Predicate names a single repository
+                                      fact to test.
+                                    enum:
+                                    - is_code
+                                    - archived
+                                    - has_dep_updater
+                                    - secret_scanning
+                                    - ghas_enabled
+                                    - hyperspace_review
+                                    - codeql
+                                    type: string
+                                type: object
+                                x-kubernetes-validations:
+                                - message: set exactly one of allOf/anyOf/not/predicate
+                                  rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                              maxItems: 8
+                              type: array
+                            anyOf:
+                              description: AnyOf matches when at least one nested
+                                condition matches.
+                              items:
+                                description: |-
+                                  RepoConditionL3 is the third nesting level of a repository-selector predicate
+                                  tree. Its allOf/anyOf/not reference the next-deeper level (L4). Exactly one of
+                                  allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                                properties:
+                                  allOf:
+                                    description: AllOf matches when every nested condition
+                                      matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  anyOf:
+                                    description: AnyOf matches when at least one nested
+                                      condition matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  not:
+                                    description: Not negates the nested condition
+                                      (full subtree negation).
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  predicate:
+                                    description: Predicate names a single repository
+                                      fact to test.
+                                    enum:
+                                    - is_code
+                                    - archived
+                                    - has_dep_updater
+                                    - secret_scanning
+                                    - ghas_enabled
+                                    - hyperspace_review
+                                    - codeql
+                                    type: string
+                                type: object
+                                x-kubernetes-validations:
+                                - message: set exactly one of allOf/anyOf/not/predicate
+                                  rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                              maxItems: 8
+                              type: array
+                            not:
+                              description: Not negates the nested condition (full
+                                subtree negation).
+                              properties:
+                                allOf:
+                                  description: AllOf matches when every nested condition
+                                    matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                anyOf:
+                                  description: AnyOf matches when at least one nested
+                                    condition matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                not:
+                                  description: Not negates the nested condition (full
+                                    subtree negation).
+                                  properties:
+                                    not:
+                                      description: Not negates the referenced predicate.
+                                      enum:
+                                      - is_code
+                                      - archived
+                                      - has_dep_updater
+                                      - secret_scanning
+                                      - ghas_enabled
+                                      - hyperspace_review
+                                      - codeql
+                                      type: string
+                                    predicate:
+                                      description: Predicate names a single repository
+                                        fact to test.
+                                      enum:
+                                      - is_code
+                                      - archived
+                                      - has_dep_updater
+                                      - secret_scanning
+                                      - ghas_enabled
+                                      - hyperspace_review
+                                      - codeql
+                                      type: string
+                                  type: object
+                                  x-kubernetes-validations:
+                                  - message: set exactly one of not/predicate
+                                    rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                predicate:
+                                  description: Predicate names a single repository
+                                    fact to test.
+                                  enum:
+                                  - is_code
+                                  - archived
+                                  - has_dep_updater
+                                  - secret_scanning
+                                  - ghas_enabled
+                                  - hyperspace_review
+                                  - codeql
+                                  type: string
+                              type: object
+                              x-kubernetes-validations:
+                              - message: set exactly one of allOf/anyOf/not/predicate
+                                rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                            predicate:
+                              description: Predicate names a single repository fact
+                                to test.
+                              enum:
+                              - is_code
+                              - archived
+                              - has_dep_updater
+                              - secret_scanning
+                              - ghas_enabled
+                              - hyperspace_review
+                              - codeql
+                              type: string
+                          type: object
+                          x-kubernetes-validations:
+                          - message: set exactly one of allOf/anyOf/not/predicate
+                            rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                        maxItems: 8
+                        type: array
+                      anyOf:
+                        description: AnyOf matches when at least one nested condition
+                          matches.
+                        items:
+                          description: |-
+                            RepoConditionL2 is the second nesting level of a repository-selector predicate
+                            tree. Its allOf/anyOf/not reference the next-deeper level (L3). Exactly one of
+                            allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                          properties:
+                            allOf:
+                              description: AllOf matches when every nested condition
+                                matches.
+                              items:
+                                description: |-
+                                  RepoConditionL3 is the third nesting level of a repository-selector predicate
+                                  tree. Its allOf/anyOf/not reference the next-deeper level (L4). Exactly one of
+                                  allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                                properties:
+                                  allOf:
+                                    description: AllOf matches when every nested condition
+                                      matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  anyOf:
+                                    description: AnyOf matches when at least one nested
+                                      condition matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  not:
+                                    description: Not negates the nested condition
+                                      (full subtree negation).
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  predicate:
+                                    description: Predicate names a single repository
+                                      fact to test.
+                                    enum:
+                                    - is_code
+                                    - archived
+                                    - has_dep_updater
+                                    - secret_scanning
+                                    - ghas_enabled
+                                    - hyperspace_review
+                                    - codeql
+                                    type: string
+                                type: object
+                                x-kubernetes-validations:
+                                - message: set exactly one of allOf/anyOf/not/predicate
+                                  rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                              maxItems: 8
+                              type: array
+                            anyOf:
+                              description: AnyOf matches when at least one nested
+                                condition matches.
+                              items:
+                                description: |-
+                                  RepoConditionL3 is the third nesting level of a repository-selector predicate
+                                  tree. Its allOf/anyOf/not reference the next-deeper level (L4). Exactly one of
+                                  allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                                properties:
+                                  allOf:
+                                    description: AllOf matches when every nested condition
+                                      matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  anyOf:
+                                    description: AnyOf matches when at least one nested
+                                      condition matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          enum:
+                                          - is_code
+                                          - archived
+                                          - has_dep_updater
+                                          - secret_scanning
+                                          - ghas_enabled
+                                          - hyperspace_review
+                                          - codeql
+                                          type: string
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  not:
+                                    description: Not negates the nested condition
+                                      (full subtree negation).
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  predicate:
+                                    description: Predicate names a single repository
+                                      fact to test.
+                                    enum:
+                                    - is_code
+                                    - archived
+                                    - has_dep_updater
+                                    - secret_scanning
+                                    - ghas_enabled
+                                    - hyperspace_review
+                                    - codeql
+                                    type: string
+                                type: object
+                                x-kubernetes-validations:
+                                - message: set exactly one of allOf/anyOf/not/predicate
+                                  rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                              maxItems: 8
+                              type: array
+                            not:
+                              description: Not negates the nested condition (full
+                                subtree negation).
+                              properties:
+                                allOf:
+                                  description: AllOf matches when every nested condition
+                                    matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                anyOf:
+                                  description: AnyOf matches when at least one nested
+                                    condition matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                not:
+                                  description: Not negates the nested condition (full
+                                    subtree negation).
+                                  properties:
+                                    not:
+                                      description: Not negates the referenced predicate.
+                                      enum:
+                                      - is_code
+                                      - archived
+                                      - has_dep_updater
+                                      - secret_scanning
+                                      - ghas_enabled
+                                      - hyperspace_review
+                                      - codeql
+                                      type: string
+                                    predicate:
+                                      description: Predicate names a single repository
+                                        fact to test.
+                                      enum:
+                                      - is_code
+                                      - archived
+                                      - has_dep_updater
+                                      - secret_scanning
+                                      - ghas_enabled
+                                      - hyperspace_review
+                                      - codeql
+                                      type: string
+                                  type: object
+                                  x-kubernetes-validations:
+                                  - message: set exactly one of not/predicate
+                                    rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                predicate:
+                                  description: Predicate names a single repository
+                                    fact to test.
+                                  enum:
+                                  - is_code
+                                  - archived
+                                  - has_dep_updater
+                                  - secret_scanning
+                                  - ghas_enabled
+                                  - hyperspace_review
+                                  - codeql
+                                  type: string
+                              type: object
+                              x-kubernetes-validations:
+                              - message: set exactly one of allOf/anyOf/not/predicate
+                                rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                            predicate:
+                              description: Predicate names a single repository fact
+                                to test.
+                              enum:
+                              - is_code
+                              - archived
+                              - has_dep_updater
+                              - secret_scanning
+                              - ghas_enabled
+                              - hyperspace_review
+                              - codeql
+                              type: string
+                          type: object
+                          x-kubernetes-validations:
+                          - message: set exactly one of allOf/anyOf/not/predicate
+                            rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                        maxItems: 8
+                        type: array
+                      not:
+                        description: Not negates the nested condition (full subtree
+                          negation).
+                        properties:
+                          allOf:
+                            description: AllOf matches when every nested condition
+                              matches.
+                            items:
+                              description: |-
+                                RepoConditionL3 is the third nesting level of a repository-selector predicate
+                                tree. Its allOf/anyOf/not reference the next-deeper level (L4). Exactly one of
+                                allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                              properties:
+                                allOf:
+                                  description: AllOf matches when every nested condition
+                                    matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                anyOf:
+                                  description: AnyOf matches when at least one nested
+                                    condition matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                not:
+                                  description: Not negates the nested condition (full
+                                    subtree negation).
+                                  properties:
+                                    not:
+                                      description: Not negates the referenced predicate.
+                                      enum:
+                                      - is_code
+                                      - archived
+                                      - has_dep_updater
+                                      - secret_scanning
+                                      - ghas_enabled
+                                      - hyperspace_review
+                                      - codeql
+                                      type: string
+                                    predicate:
+                                      description: Predicate names a single repository
+                                        fact to test.
+                                      enum:
+                                      - is_code
+                                      - archived
+                                      - has_dep_updater
+                                      - secret_scanning
+                                      - ghas_enabled
+                                      - hyperspace_review
+                                      - codeql
+                                      type: string
+                                  type: object
+                                  x-kubernetes-validations:
+                                  - message: set exactly one of not/predicate
+                                    rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                predicate:
+                                  description: Predicate names a single repository
+                                    fact to test.
+                                  enum:
+                                  - is_code
+                                  - archived
+                                  - has_dep_updater
+                                  - secret_scanning
+                                  - ghas_enabled
+                                  - hyperspace_review
+                                  - codeql
+                                  type: string
+                              type: object
+                              x-kubernetes-validations:
+                              - message: set exactly one of allOf/anyOf/not/predicate
+                                rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                            maxItems: 8
+                            type: array
+                          anyOf:
+                            description: AnyOf matches when at least one nested condition
+                              matches.
+                            items:
+                              description: |-
+                                RepoConditionL3 is the third nesting level of a repository-selector predicate
+                                tree. Its allOf/anyOf/not reference the next-deeper level (L4). Exactly one of
+                                allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                              properties:
+                                allOf:
+                                  description: AllOf matches when every nested condition
+                                    matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                anyOf:
+                                  description: AnyOf matches when at least one nested
+                                    condition matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        enum:
+                                        - is_code
+                                        - archived
+                                        - has_dep_updater
+                                        - secret_scanning
+                                        - ghas_enabled
+                                        - hyperspace_review
+                                        - codeql
+                                        type: string
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                not:
+                                  description: Not negates the nested condition (full
+                                    subtree negation).
+                                  properties:
+                                    not:
+                                      description: Not negates the referenced predicate.
+                                      enum:
+                                      - is_code
+                                      - archived
+                                      - has_dep_updater
+                                      - secret_scanning
+                                      - ghas_enabled
+                                      - hyperspace_review
+                                      - codeql
+                                      type: string
+                                    predicate:
+                                      description: Predicate names a single repository
+                                        fact to test.
+                                      enum:
+                                      - is_code
+                                      - archived
+                                      - has_dep_updater
+                                      - secret_scanning
+                                      - ghas_enabled
+                                      - hyperspace_review
+                                      - codeql
+                                      type: string
+                                  type: object
+                                  x-kubernetes-validations:
+                                  - message: set exactly one of not/predicate
+                                    rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                predicate:
+                                  description: Predicate names a single repository
+                                    fact to test.
+                                  enum:
+                                  - is_code
+                                  - archived
+                                  - has_dep_updater
+                                  - secret_scanning
+                                  - ghas_enabled
+                                  - hyperspace_review
+                                  - codeql
+                                  type: string
+                              type: object
+                              x-kubernetes-validations:
+                              - message: set exactly one of allOf/anyOf/not/predicate
+                                rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                            maxItems: 8
+                            type: array
+                          not:
+                            description: Not negates the nested condition (full subtree
+                              negation).
+                            properties:
+                              allOf:
+                                description: AllOf matches when every nested condition
+                                  matches.
+                                items:
+                                  description: |-
+                                    RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                    tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                    type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                  properties:
+                                    not:
+                                      description: Not negates the referenced predicate.
+                                      enum:
+                                      - is_code
+                                      - archived
+                                      - has_dep_updater
+                                      - secret_scanning
+                                      - ghas_enabled
+                                      - hyperspace_review
+                                      - codeql
+                                      type: string
+                                    predicate:
+                                      description: Predicate names a single repository
+                                        fact to test.
+                                      enum:
+                                      - is_code
+                                      - archived
+                                      - has_dep_updater
+                                      - secret_scanning
+                                      - ghas_enabled
+                                      - hyperspace_review
+                                      - codeql
+                                      type: string
+                                  type: object
+                                  x-kubernetes-validations:
+                                  - message: set exactly one of not/predicate
+                                    rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                maxItems: 8
+                                type: array
+                              anyOf:
+                                description: AnyOf matches when at least one nested
+                                  condition matches.
+                                items:
+                                  description: |-
+                                    RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                    tree: a predicate, or a negated predicate, only — it has no allOf/anyOf, so the
+                                    type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                  properties:
+                                    not:
+                                      description: Not negates the referenced predicate.
+                                      enum:
+                                      - is_code
+                                      - archived
+                                      - has_dep_updater
+                                      - secret_scanning
+                                      - ghas_enabled
+                                      - hyperspace_review
+                                      - codeql
+                                      type: string
+                                    predicate:
+                                      description: Predicate names a single repository
+                                        fact to test.
+                                      enum:
+                                      - is_code
+                                      - archived
+                                      - has_dep_updater
+                                      - secret_scanning
+                                      - ghas_enabled
+                                      - hyperspace_review
+                                      - codeql
+                                      type: string
+                                  type: object
+                                  x-kubernetes-validations:
+                                  - message: set exactly one of not/predicate
+                                    rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                maxItems: 8
+                                type: array
+                              not:
+                                description: Not negates the nested condition (full
+                                  subtree negation).
+                                properties:
+                                  not:
+                                    description: Not negates the referenced predicate.
+                                    enum:
+                                    - is_code
+                                    - archived
+                                    - has_dep_updater
+                                    - secret_scanning
+                                    - ghas_enabled
+                                    - hyperspace_review
+                                    - codeql
+                                    type: string
+                                  predicate:
+                                    description: Predicate names a single repository
+                                      fact to test.
+                                    enum:
+                                    - is_code
+                                    - archived
+                                    - has_dep_updater
+                                    - secret_scanning
+                                    - ghas_enabled
+                                    - hyperspace_review
+                                    - codeql
+                                    type: string
+                                type: object
+                                x-kubernetes-validations:
+                                - message: set exactly one of not/predicate
+                                  rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                              predicate:
+                                description: Predicate names a single repository fact
+                                  to test.
+                                enum:
+                                - is_code
+                                - archived
+                                - has_dep_updater
+                                - secret_scanning
+                                - ghas_enabled
+                                - hyperspace_review
+                                - codeql
+                                type: string
+                            type: object
+                            x-kubernetes-validations:
+                            - message: set exactly one of allOf/anyOf/not/predicate
+                              rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                          predicate:
+                            description: Predicate names a single repository fact
+                              to test.
+                            enum:
+                            - is_code
+                            - archived
+                            - has_dep_updater
+                            - secret_scanning
+                            - ghas_enabled
+                            - hyperspace_review
+                            - codeql
+                            type: string
+                        type: object
+                        x-kubernetes-validations:
+                        - message: set exactly one of allOf/anyOf/not/predicate
+                          rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                      predicate:
+                        description: Predicate names a single repository fact to test.
+                        enum:
+                        - is_code
+                        - archived
+                        - has_dep_updater
+                        - secret_scanning
+                        - ghas_enabled
+                        - hyperspace_review
+                        - codeql
+                        type: string
+                    type: object
+                    x-kubernetes-validations:
+                    - message: set exactly one of allOf/anyOf/not/predicate
+                      rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                  maxTargets:
+                    description: |-
+                      MaxTargets guards the computed include-list size: if the match set exceeds
+                      it the controller refuses to write (rather than silently truncate policy).
+                      0 uses the controller default (1500).
+                    minimum: 0
+                    type: integer
+                required:
+                - match
+                type: object
               rules:
                 description: Rules defines the actual enforcement rules.
                 properties:
@@ -242,6 +1566,11 @@ spec:
               rule: self.github == oldSelf.github
             - message: organization is immutable
               rule: self.organization == oldSelf.organization
+            - message: repositorySelector and a static conditions.repositoryName.include
+                are mutually exclusive; set one or the other
+              rule: '!(has(self.repositorySelector) && has(self.conditions) && has(self.conditions.repositoryName)
+                && has(self.conditions.repositoryName.include) && self.conditions.repositoryName.include.size()
+                > 0)'
           status:
             description: GithubOrganizationRulesetStatus defines the observed state
               of GithubOrganizationRuleset.
@@ -312,12 +1641,24 @@ spec:
                   path does not depend on the GithubOrganization CR still being present.
                 format: int64
                 type: integer
+              lastFactScanTime:
+                description: |-
+                  LastFactScanTime is the time repository facts were last gathered live (as
+                  opposed to served from the in-memory cache). Only set when
+                  spec.repositorySelector is configured.
+                format: date-time
+                type: string
               lastSyncTime:
                 description: |-
                   LastSyncTime is the time of the most recent successful reconcile attempt.
                   Used by TTL-based requeue scheduling; updated on every Ready or dryRun result.
                 format: date-time
                 type: string
+              matchedRepositoryCount:
+                description: |-
+                  MatchedRepositoryCount is the number of repositories the selector included
+                  on the last reconcile. Only set when spec.repositorySelector is configured.
+                type: integer
               message:
                 description: Message holds a human-readable description of the last
                   reconciliation result.
@@ -335,6 +1676,12 @@ spec:
               state:
                 description: State is the current reconciliation state.
                 type: string
+              undeterminedRepositoryCount:
+                description: |-
+                  UndeterminedRepositoryCount is the number of repositories that could not be
+                  classified on the last fact scan (fail-safe fallback applied). Only set when
+                  spec.repositorySelector is configured.
+                type: integer
             type: object
         required:
         - spec

@@ -87,6 +87,7 @@ The operator defines the following CRDs (all under apiVersion: repo-guard.cloudo
 - [`GithubOrganization`](api/v1/githuborganization_types.go): Represents a GitHub organization. References a `Github` resource by name.
 - [`GithubTeam`](api/v1/githubteam_types.go): Desired GitHub team with a member provider. Supports referencing both namespaced and cluster-wide providers.
 - [`GithubTeamRepository`](api/v1/githubteamrepository_types.go): Overrides/exception list for repository-to-team permission assignments.
+- [`GithubOrganizationRuleset`](docs/crds/github-organization-ruleset.md): Manages an organization-level repository ruleset in GitHub. Repository targeting is either a static name list or, opt-in, [computed from gathered repository facts](docs/crds/github-organization-ruleset.md#fact-based-repository-selection) (languages, security settings, dependency updaters). Fact-based selection needs extra **read** scopes on the GitHub App — Metadata, Contents, Code scanning alerts, and Administration — see the CRD doc.
 - [`LDAPGroupProvider`](api/v1/ldapgroupprovider_types.go), [`GenericExternalMemberProvider`](api/v1/genericexternalmemberprovider_types.go), [`StaticMemberProvider`](api/v1/staticmemberprovider_types.go): Namespace-private identity sources.
 
 
