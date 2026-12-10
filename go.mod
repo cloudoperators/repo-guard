@@ -11,7 +11,7 @@ require (
 	github.com/nmcclain/ldap v0.0.0-20210720162743-7f8d1e44eeba
 	github.com/onsi/ginkgo/v2 v2.34.0
 	github.com/onsi/gomega v1.44.0
-	github.com/palantir/go-githubapp v0.49.0
+	github.com/palantir/go-githubapp v0.50.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
 	github.com/shurcooL/githubv4 v0.0.0-20260209031235-2402fdf4a9ed
