@@ -8,7 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// GithubSpec defines the desired state of Github
+// GithubSpec defines the desired state of Github resource
 type GithubSpec struct {
 	WebURL          string `json:"webURL,omitempty"`
 	V3APIURL        string `json:"v3APIURL,omitempty"`
