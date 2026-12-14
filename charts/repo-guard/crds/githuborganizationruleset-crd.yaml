@@ -163,6 +163,1459 @@ spec:
                 description: Organization is the GitHub organization to manage the
                   ruleset in.
                 type: string
+              repositorySelector:
+                description: |-
+                  RepositorySelector selects target repositories by their gathered facts
+                  instead of a static conditions.repositoryName.include list. Mutually
+                  exclusive with a non-empty conditions.repositoryName.include.
+                properties:
+                  exclude:
+                    description: Exclude lists repository names that are always excluded,
+                      whatever their facts.
+                    items:
+                      type: string
+                    maxItems: 2000
+                    type: array
+                    x-kubernetes-list-type: set
+                  match:
+                    description: Match is the predicate tree a repository must satisfy
+                      to be included.
+                    properties:
+                      allOf:
+                        description: AllOf matches when every nested condition matches.
+                        items:
+                          description: |-
+                            RepoConditionL2 is the second nesting level of a repository-selector predicate
+                            tree. Its allOf/anyOf/not reference the next-deeper level (L3). Exactly one of
+                            allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                          properties:
+                            allOf:
+                              description: AllOf matches when every nested condition
+                                matches.
+                              items:
+                                description: |-
+                                  RepoConditionL3 is the third nesting level of a repository-selector predicate
+                                  tree. Its allOf/anyOf/not reference the next-deeper level (L4). Exactly one of
+                                  allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                                properties:
+                                  allOf:
+                                    description: AllOf matches when every nested condition
+                                      matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  anyOf:
+                                    description: AnyOf matches when at least one nested
+                                      condition matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  not:
+                                    description: Not negates the nested condition
+                                      (full subtree negation).
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  predicate:
+                                    description: Predicate names a single repository
+                                      fact to test.
+                                    maxLength: 70
+                                    minLength: 1
+                                    type: string
+                                    x-kubernetes-validations:
+                                    - message: predicate must be one of is_code, archived,
+                                        has_dep_updater, secret_scanning, ghas_enabled,
+                                        codeql, or custom:<name> where <name> is a
+                                        lowercase DNS label
+                                      rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                        'secret_scanning', 'ghas_enabled', 'codeql']
+                                        || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                type: object
+                                x-kubernetes-validations:
+                                - message: set exactly one of allOf/anyOf/not/predicate
+                                  rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                              maxItems: 8
+                              type: array
+                            anyOf:
+                              description: AnyOf matches when at least one nested
+                                condition matches.
+                              items:
+                                description: |-
+                                  RepoConditionL3 is the third nesting level of a repository-selector predicate
+                                  tree. Its allOf/anyOf/not reference the next-deeper level (L4). Exactly one of
+                                  allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                                properties:
+                                  allOf:
+                                    description: AllOf matches when every nested condition
+                                      matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  anyOf:
+                                    description: AnyOf matches when at least one nested
+                                      condition matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  not:
+                                    description: Not negates the nested condition
+                                      (full subtree negation).
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  predicate:
+                                    description: Predicate names a single repository
+                                      fact to test.
+                                    maxLength: 70
+                                    minLength: 1
+                                    type: string
+                                    x-kubernetes-validations:
+                                    - message: predicate must be one of is_code, archived,
+                                        has_dep_updater, secret_scanning, ghas_enabled,
+                                        codeql, or custom:<name> where <name> is a
+                                        lowercase DNS label
+                                      rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                        'secret_scanning', 'ghas_enabled', 'codeql']
+                                        || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                type: object
+                                x-kubernetes-validations:
+                                - message: set exactly one of allOf/anyOf/not/predicate
+                                  rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                              maxItems: 8
+                              type: array
+                            not:
+                              description: Not negates the nested condition (full
+                                subtree negation).
+                              properties:
+                                allOf:
+                                  description: AllOf matches when every nested condition
+                                    matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                anyOf:
+                                  description: AnyOf matches when at least one nested
+                                    condition matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                not:
+                                  description: Not negates the nested condition (full
+                                    subtree negation).
+                                  properties:
+                                    not:
+                                      description: Not negates the referenced predicate.
+                                      maxLength: 70
+                                      minLength: 1
+                                      type: string
+                                      x-kubernetes-validations:
+                                      - message: predicate must be one of is_code,
+                                          archived, has_dep_updater, secret_scanning,
+                                          ghas_enabled, codeql, or custom:<name> where
+                                          <name> is a lowercase DNS label
+                                        rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                          'secret_scanning', 'ghas_enabled', 'codeql']
+                                          || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    predicate:
+                                      description: Predicate names a single repository
+                                        fact to test.
+                                      maxLength: 70
+                                      minLength: 1
+                                      type: string
+                                      x-kubernetes-validations:
+                                      - message: predicate must be one of is_code,
+                                          archived, has_dep_updater, secret_scanning,
+                                          ghas_enabled, codeql, or custom:<name> where
+                                          <name> is a lowercase DNS label
+                                        rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                          'secret_scanning', 'ghas_enabled', 'codeql']
+                                          || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                  type: object
+                                  x-kubernetes-validations:
+                                  - message: set exactly one of not/predicate
+                                    rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                predicate:
+                                  description: Predicate names a single repository
+                                    fact to test.
+                                  maxLength: 70
+                                  minLength: 1
+                                  type: string
+                                  x-kubernetes-validations:
+                                  - message: predicate must be one of is_code, archived,
+                                      has_dep_updater, secret_scanning, ghas_enabled,
+                                      codeql, or custom:<name> where <name> is a lowercase
+                                      DNS label
+                                    rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                      'secret_scanning', 'ghas_enabled', 'codeql']
+                                      || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                              type: object
+                              x-kubernetes-validations:
+                              - message: set exactly one of allOf/anyOf/not/predicate
+                                rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                            predicate:
+                              description: Predicate names a single repository fact
+                                to test.
+                              maxLength: 70
+                              minLength: 1
+                              type: string
+                              x-kubernetes-validations:
+                              - message: predicate must be one of is_code, archived,
+                                  has_dep_updater, secret_scanning, ghas_enabled,
+                                  codeql, or custom:<name> where <name> is a lowercase
+                                  DNS label
+                                rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                  'secret_scanning', 'ghas_enabled', 'codeql'] ||
+                                  self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                          type: object
+                          x-kubernetes-validations:
+                          - message: set exactly one of allOf/anyOf/not/predicate
+                            rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                        maxItems: 8
+                        type: array
+                      anyOf:
+                        description: AnyOf matches when at least one nested condition
+                          matches.
+                        items:
+                          description: |-
+                            RepoConditionL2 is the second nesting level of a repository-selector predicate
+                            tree. Its allOf/anyOf/not reference the next-deeper level (L3). Exactly one of
+                            allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                          properties:
+                            allOf:
+                              description: AllOf matches when every nested condition
+                                matches.
+                              items:
+                                description: |-
+                                  RepoConditionL3 is the third nesting level of a repository-selector predicate
+                                  tree. Its allOf/anyOf/not reference the next-deeper level (L4). Exactly one of
+                                  allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                                properties:
+                                  allOf:
+                                    description: AllOf matches when every nested condition
+                                      matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  anyOf:
+                                    description: AnyOf matches when at least one nested
+                                      condition matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  not:
+                                    description: Not negates the nested condition
+                                      (full subtree negation).
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  predicate:
+                                    description: Predicate names a single repository
+                                      fact to test.
+                                    maxLength: 70
+                                    minLength: 1
+                                    type: string
+                                    x-kubernetes-validations:
+                                    - message: predicate must be one of is_code, archived,
+                                        has_dep_updater, secret_scanning, ghas_enabled,
+                                        codeql, or custom:<name> where <name> is a
+                                        lowercase DNS label
+                                      rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                        'secret_scanning', 'ghas_enabled', 'codeql']
+                                        || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                type: object
+                                x-kubernetes-validations:
+                                - message: set exactly one of allOf/anyOf/not/predicate
+                                  rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                              maxItems: 8
+                              type: array
+                            anyOf:
+                              description: AnyOf matches when at least one nested
+                                condition matches.
+                              items:
+                                description: |-
+                                  RepoConditionL3 is the third nesting level of a repository-selector predicate
+                                  tree. Its allOf/anyOf/not reference the next-deeper level (L4). Exactly one of
+                                  allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                                properties:
+                                  allOf:
+                                    description: AllOf matches when every nested condition
+                                      matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  anyOf:
+                                    description: AnyOf matches when at least one nested
+                                      condition matches.
+                                    items:
+                                      description: |-
+                                        RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                        tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                        type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                      properties:
+                                        not:
+                                          description: Not negates the referenced
+                                            predicate.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                        predicate:
+                                          description: Predicate names a single repository
+                                            fact to test.
+                                          maxLength: 70
+                                          minLength: 1
+                                          type: string
+                                          x-kubernetes-validations:
+                                          - message: predicate must be one of is_code,
+                                              archived, has_dep_updater, secret_scanning,
+                                              ghas_enabled, codeql, or custom:<name>
+                                              where <name> is a lowercase DNS label
+                                            rule: self in ['is_code', 'archived',
+                                              'has_dep_updater', 'secret_scanning',
+                                              'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: set exactly one of not/predicate
+                                        rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                    maxItems: 8
+                                    type: array
+                                  not:
+                                    description: Not negates the nested condition
+                                      (full subtree negation).
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  predicate:
+                                    description: Predicate names a single repository
+                                      fact to test.
+                                    maxLength: 70
+                                    minLength: 1
+                                    type: string
+                                    x-kubernetes-validations:
+                                    - message: predicate must be one of is_code, archived,
+                                        has_dep_updater, secret_scanning, ghas_enabled,
+                                        codeql, or custom:<name> where <name> is a
+                                        lowercase DNS label
+                                      rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                        'secret_scanning', 'ghas_enabled', 'codeql']
+                                        || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                type: object
+                                x-kubernetes-validations:
+                                - message: set exactly one of allOf/anyOf/not/predicate
+                                  rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                              maxItems: 8
+                              type: array
+                            not:
+                              description: Not negates the nested condition (full
+                                subtree negation).
+                              properties:
+                                allOf:
+                                  description: AllOf matches when every nested condition
+                                    matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                anyOf:
+                                  description: AnyOf matches when at least one nested
+                                    condition matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                not:
+                                  description: Not negates the nested condition (full
+                                    subtree negation).
+                                  properties:
+                                    not:
+                                      description: Not negates the referenced predicate.
+                                      maxLength: 70
+                                      minLength: 1
+                                      type: string
+                                      x-kubernetes-validations:
+                                      - message: predicate must be one of is_code,
+                                          archived, has_dep_updater, secret_scanning,
+                                          ghas_enabled, codeql, or custom:<name> where
+                                          <name> is a lowercase DNS label
+                                        rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                          'secret_scanning', 'ghas_enabled', 'codeql']
+                                          || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    predicate:
+                                      description: Predicate names a single repository
+                                        fact to test.
+                                      maxLength: 70
+                                      minLength: 1
+                                      type: string
+                                      x-kubernetes-validations:
+                                      - message: predicate must be one of is_code,
+                                          archived, has_dep_updater, secret_scanning,
+                                          ghas_enabled, codeql, or custom:<name> where
+                                          <name> is a lowercase DNS label
+                                        rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                          'secret_scanning', 'ghas_enabled', 'codeql']
+                                          || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                  type: object
+                                  x-kubernetes-validations:
+                                  - message: set exactly one of not/predicate
+                                    rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                predicate:
+                                  description: Predicate names a single repository
+                                    fact to test.
+                                  maxLength: 70
+                                  minLength: 1
+                                  type: string
+                                  x-kubernetes-validations:
+                                  - message: predicate must be one of is_code, archived,
+                                      has_dep_updater, secret_scanning, ghas_enabled,
+                                      codeql, or custom:<name> where <name> is a lowercase
+                                      DNS label
+                                    rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                      'secret_scanning', 'ghas_enabled', 'codeql']
+                                      || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                              type: object
+                              x-kubernetes-validations:
+                              - message: set exactly one of allOf/anyOf/not/predicate
+                                rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                            predicate:
+                              description: Predicate names a single repository fact
+                                to test.
+                              maxLength: 70
+                              minLength: 1
+                              type: string
+                              x-kubernetes-validations:
+                              - message: predicate must be one of is_code, archived,
+                                  has_dep_updater, secret_scanning, ghas_enabled,
+                                  codeql, or custom:<name> where <name> is a lowercase
+                                  DNS label
+                                rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                  'secret_scanning', 'ghas_enabled', 'codeql'] ||
+                                  self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                          type: object
+                          x-kubernetes-validations:
+                          - message: set exactly one of allOf/anyOf/not/predicate
+                            rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                        maxItems: 8
+                        type: array
+                      not:
+                        description: Not negates the nested condition (full subtree
+                          negation).
+                        properties:
+                          allOf:
+                            description: AllOf matches when every nested condition
+                              matches.
+                            items:
+                              description: |-
+                                RepoConditionL3 is the third nesting level of a repository-selector predicate
+                                tree. Its allOf/anyOf/not reference the next-deeper level (L4). Exactly one of
+                                allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                              properties:
+                                allOf:
+                                  description: AllOf matches when every nested condition
+                                    matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                anyOf:
+                                  description: AnyOf matches when at least one nested
+                                    condition matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                not:
+                                  description: Not negates the nested condition (full
+                                    subtree negation).
+                                  properties:
+                                    not:
+                                      description: Not negates the referenced predicate.
+                                      maxLength: 70
+                                      minLength: 1
+                                      type: string
+                                      x-kubernetes-validations:
+                                      - message: predicate must be one of is_code,
+                                          archived, has_dep_updater, secret_scanning,
+                                          ghas_enabled, codeql, or custom:<name> where
+                                          <name> is a lowercase DNS label
+                                        rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                          'secret_scanning', 'ghas_enabled', 'codeql']
+                                          || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    predicate:
+                                      description: Predicate names a single repository
+                                        fact to test.
+                                      maxLength: 70
+                                      minLength: 1
+                                      type: string
+                                      x-kubernetes-validations:
+                                      - message: predicate must be one of is_code,
+                                          archived, has_dep_updater, secret_scanning,
+                                          ghas_enabled, codeql, or custom:<name> where
+                                          <name> is a lowercase DNS label
+                                        rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                          'secret_scanning', 'ghas_enabled', 'codeql']
+                                          || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                  type: object
+                                  x-kubernetes-validations:
+                                  - message: set exactly one of not/predicate
+                                    rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                predicate:
+                                  description: Predicate names a single repository
+                                    fact to test.
+                                  maxLength: 70
+                                  minLength: 1
+                                  type: string
+                                  x-kubernetes-validations:
+                                  - message: predicate must be one of is_code, archived,
+                                      has_dep_updater, secret_scanning, ghas_enabled,
+                                      codeql, or custom:<name> where <name> is a lowercase
+                                      DNS label
+                                    rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                      'secret_scanning', 'ghas_enabled', 'codeql']
+                                      || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                              type: object
+                              x-kubernetes-validations:
+                              - message: set exactly one of allOf/anyOf/not/predicate
+                                rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                            maxItems: 8
+                            type: array
+                          anyOf:
+                            description: AnyOf matches when at least one nested condition
+                              matches.
+                            items:
+                              description: |-
+                                RepoConditionL3 is the third nesting level of a repository-selector predicate
+                                tree. Its allOf/anyOf/not reference the next-deeper level (L4). Exactly one of
+                                allOf/anyOf/not/predicate must be set. See RepoCondition for the depth rationale.
+                              properties:
+                                allOf:
+                                  description: AllOf matches when every nested condition
+                                    matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                anyOf:
+                                  description: AnyOf matches when at least one nested
+                                    condition matches.
+                                  items:
+                                    description: |-
+                                      RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                      tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                      type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                    properties:
+                                      not:
+                                        description: Not negates the referenced predicate.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                      predicate:
+                                        description: Predicate names a single repository
+                                          fact to test.
+                                        maxLength: 70
+                                        minLength: 1
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: predicate must be one of is_code,
+                                            archived, has_dep_updater, secret_scanning,
+                                            ghas_enabled, codeql, or custom:<name>
+                                            where <name> is a lowercase DNS label
+                                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                            'secret_scanning', 'ghas_enabled', 'codeql']
+                                            || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    type: object
+                                    x-kubernetes-validations:
+                                    - message: set exactly one of not/predicate
+                                      rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                  maxItems: 8
+                                  type: array
+                                not:
+                                  description: Not negates the nested condition (full
+                                    subtree negation).
+                                  properties:
+                                    not:
+                                      description: Not negates the referenced predicate.
+                                      maxLength: 70
+                                      minLength: 1
+                                      type: string
+                                      x-kubernetes-validations:
+                                      - message: predicate must be one of is_code,
+                                          archived, has_dep_updater, secret_scanning,
+                                          ghas_enabled, codeql, or custom:<name> where
+                                          <name> is a lowercase DNS label
+                                        rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                          'secret_scanning', 'ghas_enabled', 'codeql']
+                                          || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    predicate:
+                                      description: Predicate names a single repository
+                                        fact to test.
+                                      maxLength: 70
+                                      minLength: 1
+                                      type: string
+                                      x-kubernetes-validations:
+                                      - message: predicate must be one of is_code,
+                                          archived, has_dep_updater, secret_scanning,
+                                          ghas_enabled, codeql, or custom:<name> where
+                                          <name> is a lowercase DNS label
+                                        rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                          'secret_scanning', 'ghas_enabled', 'codeql']
+                                          || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                  type: object
+                                  x-kubernetes-validations:
+                                  - message: set exactly one of not/predicate
+                                    rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                predicate:
+                                  description: Predicate names a single repository
+                                    fact to test.
+                                  maxLength: 70
+                                  minLength: 1
+                                  type: string
+                                  x-kubernetes-validations:
+                                  - message: predicate must be one of is_code, archived,
+                                      has_dep_updater, secret_scanning, ghas_enabled,
+                                      codeql, or custom:<name> where <name> is a lowercase
+                                      DNS label
+                                    rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                      'secret_scanning', 'ghas_enabled', 'codeql']
+                                      || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                              type: object
+                              x-kubernetes-validations:
+                              - message: set exactly one of allOf/anyOf/not/predicate
+                                rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                            maxItems: 8
+                            type: array
+                          not:
+                            description: Not negates the nested condition (full subtree
+                              negation).
+                            properties:
+                              allOf:
+                                description: AllOf matches when every nested condition
+                                  matches.
+                                items:
+                                  description: |-
+                                    RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                    tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                    type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                  properties:
+                                    not:
+                                      description: Not negates the referenced predicate.
+                                      maxLength: 70
+                                      minLength: 1
+                                      type: string
+                                      x-kubernetes-validations:
+                                      - message: predicate must be one of is_code,
+                                          archived, has_dep_updater, secret_scanning,
+                                          ghas_enabled, codeql, or custom:<name> where
+                                          <name> is a lowercase DNS label
+                                        rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                          'secret_scanning', 'ghas_enabled', 'codeql']
+                                          || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    predicate:
+                                      description: Predicate names a single repository
+                                        fact to test.
+                                      maxLength: 70
+                                      minLength: 1
+                                      type: string
+                                      x-kubernetes-validations:
+                                      - message: predicate must be one of is_code,
+                                          archived, has_dep_updater, secret_scanning,
+                                          ghas_enabled, codeql, or custom:<name> where
+                                          <name> is a lowercase DNS label
+                                        rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                          'secret_scanning', 'ghas_enabled', 'codeql']
+                                          || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                  type: object
+                                  x-kubernetes-validations:
+                                  - message: set exactly one of not/predicate
+                                    rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                maxItems: 8
+                                type: array
+                              anyOf:
+                                description: AnyOf matches when at least one nested
+                                  condition matches.
+                                items:
+                                  description: |-
+                                    RepoConditionL4 is the DEEPEST level (leaf) of a repository-selector predicate
+                                    tree: a predicate, or a negated predicate, only. It has no allOf/anyOf, so the
+                                    type graph terminates here. See RepoCondition for why depth is a finite 4.
+                                  properties:
+                                    not:
+                                      description: Not negates the referenced predicate.
+                                      maxLength: 70
+                                      minLength: 1
+                                      type: string
+                                      x-kubernetes-validations:
+                                      - message: predicate must be one of is_code,
+                                          archived, has_dep_updater, secret_scanning,
+                                          ghas_enabled, codeql, or custom:<name> where
+                                          <name> is a lowercase DNS label
+                                        rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                          'secret_scanning', 'ghas_enabled', 'codeql']
+                                          || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                    predicate:
+                                      description: Predicate names a single repository
+                                        fact to test.
+                                      maxLength: 70
+                                      minLength: 1
+                                      type: string
+                                      x-kubernetes-validations:
+                                      - message: predicate must be one of is_code,
+                                          archived, has_dep_updater, secret_scanning,
+                                          ghas_enabled, codeql, or custom:<name> where
+                                          <name> is a lowercase DNS label
+                                        rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                          'secret_scanning', 'ghas_enabled', 'codeql']
+                                          || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                  type: object
+                                  x-kubernetes-validations:
+                                  - message: set exactly one of not/predicate
+                                    rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                                maxItems: 8
+                                type: array
+                              not:
+                                description: Not negates the nested condition (full
+                                  subtree negation).
+                                properties:
+                                  not:
+                                    description: Not negates the referenced predicate.
+                                    maxLength: 70
+                                    minLength: 1
+                                    type: string
+                                    x-kubernetes-validations:
+                                    - message: predicate must be one of is_code, archived,
+                                        has_dep_updater, secret_scanning, ghas_enabled,
+                                        codeql, or custom:<name> where <name> is a
+                                        lowercase DNS label
+                                      rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                        'secret_scanning', 'ghas_enabled', 'codeql']
+                                        || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                  predicate:
+                                    description: Predicate names a single repository
+                                      fact to test.
+                                    maxLength: 70
+                                    minLength: 1
+                                    type: string
+                                    x-kubernetes-validations:
+                                    - message: predicate must be one of is_code, archived,
+                                        has_dep_updater, secret_scanning, ghas_enabled,
+                                        codeql, or custom:<name> where <name> is a
+                                        lowercase DNS label
+                                      rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                        'secret_scanning', 'ghas_enabled', 'codeql']
+                                        || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                                type: object
+                                x-kubernetes-validations:
+                                - message: set exactly one of not/predicate
+                                  rule: '[has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                              predicate:
+                                description: Predicate names a single repository fact
+                                  to test.
+                                maxLength: 70
+                                minLength: 1
+                                type: string
+                                x-kubernetes-validations:
+                                - message: predicate must be one of is_code, archived,
+                                    has_dep_updater, secret_scanning, ghas_enabled,
+                                    codeql, or custom:<name> where <name> is a lowercase
+                                    DNS label
+                                  rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                    'secret_scanning', 'ghas_enabled', 'codeql'] ||
+                                    self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                            type: object
+                            x-kubernetes-validations:
+                            - message: set exactly one of allOf/anyOf/not/predicate
+                              rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                          predicate:
+                            description: Predicate names a single repository fact
+                              to test.
+                            maxLength: 70
+                            minLength: 1
+                            type: string
+                            x-kubernetes-validations:
+                            - message: predicate must be one of is_code, archived,
+                                has_dep_updater, secret_scanning, ghas_enabled, codeql,
+                                or custom:<name> where <name> is a lowercase DNS label
+                              rule: self in ['is_code', 'archived', 'has_dep_updater',
+                                'secret_scanning', 'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                        type: object
+                        x-kubernetes-validations:
+                        - message: set exactly one of allOf/anyOf/not/predicate
+                          rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                      predicate:
+                        description: Predicate names a single repository fact to test.
+                        maxLength: 70
+                        minLength: 1
+                        type: string
+                        x-kubernetes-validations:
+                        - message: predicate must be one of is_code, archived, has_dep_updater,
+                            secret_scanning, ghas_enabled, codeql, or custom:<name>
+                            where <name> is a lowercase DNS label
+                          rule: self in ['is_code', 'archived', 'has_dep_updater',
+                            'secret_scanning', 'ghas_enabled', 'codeql'] || self.matches('^custom:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+                    type: object
+                    x-kubernetes-validations:
+                    - message: set exactly one of allOf/anyOf/not/predicate
+                      rule: '[has(self.allOf),has(self.anyOf),has(self.not),has(self.predicate)].filter(x,x).size()==1'
+                  maxExclusionGrowthPercent:
+                    default: 10
+                    description: |-
+                      MaxExclusionGrowthPercent is the ratchet on exclusion growth: if one
+                      recompute would newly exclude more than this percentage of the
+                      organization's repositories, nothing is written unless the ruleset
+                      carries the repo-guard.cloudoperators.dev/forceRepositorySelection: "true"
+                      label. Shrinking the exclusions (protecting more repositories) is never
+                      limited.
+                    maximum: 100
+                    minimum: 0
+                    type: integer
+                  maxExclusions:
+                    default: 1000
+                    description: |-
+                      MaxExclusions caps the number of fact-based exclusions. If more
+                      repositories would be excluded, nothing is written. Not bypassed by the
+                      force label.
+                    maximum: 2000
+                    minimum: 1
+                    type: integer
+                required:
+                - match
+                type: object
               rules:
                 description: Rules defines the actual enforcement rules.
                 properties:
@@ -241,6 +1694,11 @@ spec:
               rule: self.github == oldSelf.github
             - message: organization is immutable
               rule: self.organization == oldSelf.organization
+            - message: repositorySelector and a static conditions.repositoryName.include
+                are mutually exclusive; set one or the other
+              rule: '!(has(self.repositorySelector) && has(self.conditions) && has(self.conditions.repositoryName)
+                && has(self.conditions.repositoryName.include) && self.conditions.repositoryName.include.size()
+                > 0)'
           status:
             description: GithubOrganizationRulesetStatus defines the observed state
               of GithubOrganizationRuleset.

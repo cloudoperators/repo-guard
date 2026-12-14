@@ -142,6 +142,7 @@ type RulesetRules struct {
 // GithubOrganizationRulesetSpec defines the desired state of GithubOrganizationRuleset.
 // +kubebuilder:validation:XValidation:rule="self.github == oldSelf.github",message="github is immutable"
 // +kubebuilder:validation:XValidation:rule="self.organization == oldSelf.organization",message="organization is immutable"
+// +kubebuilder:validation:XValidation:rule="!(has(self.repositorySelector) && has(self.conditions) && has(self.conditions.repositoryName) && has(self.conditions.repositoryName.include) && self.conditions.repositoryName.include.size() > 0)",message="repositorySelector and a static conditions.repositoryName.include are mutually exclusive; set one or the other"
 type GithubOrganizationRulesetSpec struct {
 	// Github references the Github CR that holds the GitHub App credentials.
 	Github string `json:"github"`
@@ -167,6 +168,11 @@ type GithubOrganizationRulesetSpec struct {
 	// Rules defines the actual enforcement rules.
 	// +optional
 	Rules *RulesetRules `json:"rules,omitempty"`
+	// RepositorySelector selects target repositories by their gathered facts
+	// instead of a static conditions.repositoryName.include list. Mutually
+	// exclusive with a non-empty conditions.repositoryName.include.
+	// +optional
+	RepositorySelector *RepositorySelector `json:"repositorySelector,omitzero"`
 }
 
 // GithubOrganizationRulesetState is the reconciliation state of the ruleset.

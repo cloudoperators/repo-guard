@@ -6,10 +6,13 @@
 package github
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -58,6 +61,34 @@ type MockRepo struct {
 	Disabled   bool
 	Locked     bool // if true, PUT team-repo returns 422 "This repository is locked and cannot be modified."
 	Teams      []MockTeamWithPermission
+
+	// --- repository fact probes (see internal/facts) ---
+
+	// Languages is the linguist map (language -> bytes) served at /languages.
+	Languages map[string]int
+	// GHASStatus / SecretScanningStatus populate security_and_analysis in the
+	// org repository listing; empty means "disabled". The block is always
+	// emitted unless OmitSecurityAnalysis is set (simulating a GHES or token
+	// that does not return it).
+	GHASStatus           string
+	SecretScanningStatus string
+	OmitSecurityAnalysis bool
+	// Files maps repository-relative paths to file contents, served by the
+	// Contents API. Every parent directory of a listed file is served as a
+	// directory listing; any other path is a 404.
+	Files map[string]string
+	// CodeQLDefaultSetupState is the code-scanning/default-setup state;
+	// empty means "not-configured".
+	CodeQLDefaultSetupState string
+	// CodeQLAnalyses is the number of CodeQL code-scanning analyses on record.
+	CodeQLAnalyses int
+	// OtherAnalyses is the number of analyses on record from other tools
+	// (e.g. a Semgrep SARIF upload).
+	OtherAnalyses int
+	// ProbeFailStatus, when non-zero, makes the fact probe endpoints
+	// (languages, code-scanning, contents) of this repo answer with that HTTP
+	// status, to exercise the "undetermined" path.
+	ProbeFailStatus int
 }
 
 // MockTeamWithPermission pairs a team slug with a permission for a repo.
@@ -713,14 +744,18 @@ func registerMockHandlers(mux *http.ServeMux, cfg MockConfig) {
 			stateMu.Unlock()
 			result := make([]map[string]any, 0, len(snapshot))
 			for _, repo := range snapshot {
-				result = append(result, map[string]any{
+				entry := map[string]any{
 					"name":       repo.Name,
 					"private":    repo.repoVisibility() != "public",
 					"visibility": repo.repoVisibility(),
 					"full_name":  fmt.Sprintf("%s/%s", org, repo.Name),
 					"archived":   repo.Archived,
 					"disabled":   repo.Disabled,
-				})
+				}
+				if sa := repo.securityAndAnalysis(); sa != nil {
+					entry["security_and_analysis"] = sa
+				}
+				result = append(result, entry)
 			}
 			writeJSON(w, result)
 		case http.MethodPost:
@@ -795,6 +830,65 @@ func registerMockHandlers(mux *http.ServeMux, cfg MockConfig) {
 		stateMu.Unlock()
 
 		switch {
+		// Fault injection for the fact probes; must precede the real handlers.
+		case repoSnapshot != nil && repoSnapshot.ProbeFailStatus != 0 &&
+			(subPath == "languages" || strings.HasPrefix(subPath, "code-scanning/") || strings.HasPrefix(subPath, "contents/")):
+			writeJSONError(w, `{"message":"mock: injected probe failure"}`, repoSnapshot.ProbeFailStatus)
+
+		// GET /api/v3/repos/{org}/{repo}/languages
+		case subPath == "languages" && r.Method == http.MethodGet:
+			if repoSnapshot == nil {
+				writeJSONError(w, `{"message":"Not Found"}`, http.StatusNotFound)
+				return
+			}
+			langs := repoSnapshot.Languages
+			if langs == nil {
+				langs = map[string]int{}
+			}
+			writeJSON(w, langs)
+
+		// GET /api/v3/repos/{org}/{repo}/code-scanning/default-setup
+		case subPath == "code-scanning/default-setup" && r.Method == http.MethodGet:
+			if repoSnapshot == nil {
+				writeJSONError(w, `{"message":"Not Found"}`, http.StatusNotFound)
+				return
+			}
+			state := repoSnapshot.CodeQLDefaultSetupState
+			if state == "" {
+				state = "not-configured"
+			}
+			writeJSON(w, map[string]any{"state": state})
+
+		// GET /api/v3/repos/{org}/{repo}/code-scanning/analyses
+		case subPath == "code-scanning/analyses" && r.Method == http.MethodGet:
+			var analyses []map[string]any
+			if repoSnapshot != nil {
+				tool := r.URL.Query().Get("tool_name")
+				for i := range repoSnapshot.CodeQLAnalyses + repoSnapshot.OtherAnalyses {
+					name := "CodeQL"
+					if i >= repoSnapshot.CodeQLAnalyses {
+						name = "Semgrep"
+					}
+					if tool == "" || tool == name {
+						analyses = append(analyses, map[string]any{"id": i + 1, "tool": map[string]any{"name": name}})
+					}
+				}
+			}
+			if len(analyses) == 0 {
+				// GitHub answers 404 "no analysis found" when there are none.
+				writeJSONError(w, `{"message":"no analysis found"}`, http.StatusNotFound)
+				return
+			}
+			writeJSON(w, analyses)
+
+		// GET /api/v3/repos/{org}/{repo}/contents/{path}
+		case strings.HasPrefix(subPath, "contents/") && r.Method == http.MethodGet:
+			if repoSnapshot == nil {
+				writeJSONError(w, `{"message":"Not Found"}`, http.StatusNotFound)
+				return
+			}
+			serveMockContents(w, repoSnapshot, strings.TrimPrefix(subPath, "contents/"))
+
 		// GET /api/v3/repos/{org}/{repo}
 		case subPath == "" && r.Method == http.MethodGet:
 			if repoSnapshot == nil {
@@ -1219,6 +1313,62 @@ func (r MockRepo) repoVisibility() string {
 		return "private"
 	}
 	return "public"
+}
+
+// securityAndAnalysis returns the security_and_analysis listing block, or nil
+// when the repo is configured to omit it.
+func (r MockRepo) securityAndAnalysis() map[string]any {
+	if r.OmitSecurityAnalysis {
+		return nil
+	}
+	status := func(s string) string {
+		if s == "" {
+			return "disabled"
+		}
+		return s
+	}
+	return map[string]any{
+		"advanced_security": map[string]any{"status": status(r.GHASStatus)},
+		"secret_scanning":   map[string]any{"status": status(r.SecretScanningStatus)},
+	}
+}
+
+// serveMockContents answers the Contents API from MockRepo.Files: an exact path
+// is a base64 file object, a parent directory of any listed file is a directory
+// listing of its immediate children, anything else is a 404.
+func serveMockContents(w http.ResponseWriter, repo *MockRepo, path string) {
+	path = strings.Trim(path, "/")
+	if body, ok := repo.Files[path]; ok {
+		writeJSON(w, map[string]any{
+			"type":     "file",
+			"name":     path[strings.LastIndex(path, "/")+1:],
+			"path":     path,
+			"encoding": "base64",
+			"content":  base64.StdEncoding.EncodeToString([]byte(body)),
+		})
+		return
+	}
+	children := map[string]string{} // name -> type
+	for f := range repo.Files {
+		rest, ok := strings.CutPrefix(f, path+"/")
+		if !ok {
+			continue
+		}
+		if name, _, isDir := strings.Cut(rest, "/"); isDir {
+			children[name] = "dir"
+		} else {
+			children[rest] = "file"
+		}
+	}
+	if len(children) == 0 {
+		writeJSONError(w, `{"message":"Not Found"}`, http.StatusNotFound)
+		return
+	}
+	entries := make([]map[string]any, 0, len(children))
+	for _, name := range slices.Sorted(maps.Keys(children)) {
+		entries = append(entries, map[string]any{"name": name, "path": path + "/" + name, "type": children[name]})
+	}
+	writeJSON(w, entries)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
