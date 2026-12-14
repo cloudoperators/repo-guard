@@ -14,7 +14,7 @@ on:
 
 jobs:
   cut-release:
-    uses: cloudoperators/common/.github/workflows/shared-release.yaml@main
+    uses: cloudoperators/common/.github/workflows/shared-release.yaml@0a305d3a6c80d1689e04e5af7b6b10015e492404 # main
     permissions:
       contents: write
     with:

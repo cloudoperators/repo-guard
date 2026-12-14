@@ -17,7 +17,7 @@ on:
 
 jobs:
   cleanup-container:
-    uses: cloudoperators/common/.github/workflows/shared-ghcr-cleanup.yaml@main
+    uses: cloudoperators/common/.github/workflows/shared-ghcr-cleanup.yaml@0a305d3a6c80d1689e04e5af7b6b10015e492404 # main
     permissions:
       packages: write
     with:

@@ -12,15 +12,15 @@ concurrency:
 
 jobs:
   build:
-    uses: cloudoperators/common/.github/workflows/shared-go-build.yaml@main
+    uses: cloudoperators/common/.github/workflows/shared-go-build.yaml@0a305d3a6c80d1689e04e5af7b6b10015e492404 # main
 
   lint:
-    uses: cloudoperators/common/.github/workflows/shared-go-lint.yaml@main
+    uses: cloudoperators/common/.github/workflows/shared-go-lint.yaml@0a305d3a6c80d1689e04e5af7b6b10015e492404 # main
     with:
       enable-govulncheck: true
 
   test:
-    uses: cloudoperators/common/.github/workflows/shared-go-test.yaml@main
+    uses: cloudoperators/common/.github/workflows/shared-go-test.yaml@0a305d3a6c80d1689e04e5af7b6b10015e492404 # main
     with:
       test-target: controller-test
       extra-env: |
