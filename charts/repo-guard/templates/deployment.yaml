@@ -4,6 +4,9 @@
 {{- if and .Values.manager.enabled (gt (int .Values.manager.replicas) 1) (not .Values.manager.leaderElection) }}
   {{- fail "manager.leaderElection must be true when manager.replicas > 1 to prevent split-brain" }}
 {{- end }}
+{{- if and .Values.manager.enabled .Values.repoScanner.enabled (empty .Values.repoScanner.githubs) }}
+  {{- fail "repoScanner.githubs must map at least one main Github CR to a read-only scanner Github CR when repoScanner.enabled is true" }}
+{{- end }}
 {{ if .Values.manager.enabled }}
 apiVersion: apps/v1
 kind: Deployment
@@ -28,6 +31,10 @@ spec:
       {{- include "repo-guard.selectorLabels" . | nindent 8 }}
       annotations:
         kubectl.kubernetes.io/default-container: manager
+        {{- if and .Values.repoScanner.enabled .Values.repoScanner.facts }}
+        # The facts config is read once at startup; roll the pods when it changes.
+        checksum/repo-scanner-facts: {{ include (print $.Template.BasePath "/repo-scanner-facts.yaml") . | sha256sum }}
+        {{- end }}
     spec:
       securityContext:
         runAsNonRoot: true
@@ -40,6 +47,17 @@ spec:
         {{- if .Values.manager.leaderElection }}
         - --leader-elect
         - --leader-election-id={{ include "repo-guard.fullname" . }}
+        {{- end }}
+        {{- with .Values.repoScanner }}
+        {{- if .enabled }}
+        - --repo-scanner-enabled
+        - --repo-scanner-githubs={{ range $i, $main := keys .githubs | sortAlpha }}{{ if $i }},{{ end }}{{ $main }}={{ index $.Values.repoScanner.githubs $main }}{{ end }}
+        - --repo-scanner-chunk-size={{ .chunkSize | int }}
+        - --repo-scanner-interval={{ .interval }}
+        {{- if .facts }}
+        - --repo-scanner-facts-config=/etc/repo-guard/facts/facts.yaml
+        {{- end }}
+        {{- end }}
         {{- end }}
         # - --namespace
         # - "$(NAMESPACE)"
@@ -77,6 +95,16 @@ spec:
           capabilities:
             drop:
             - ALL
+        {{- if and .Values.repoScanner.enabled .Values.repoScanner.facts }}
+        volumeMounts:
+        - name: repo-scanner-facts
+          mountPath: /etc/repo-guard/facts
+          readOnly: true
+      volumes:
+      - name: repo-scanner-facts
+        configMap:
+          name: {{ include "repo-guard.fullname" . }}-repo-scanner-facts
+        {{- end }}
       {{- if .Values.manager.leaderElection }}
       affinity:
         podAntiAffinity:

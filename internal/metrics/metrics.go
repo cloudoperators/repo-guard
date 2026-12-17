@@ -248,6 +248,69 @@ var (
 	)
 )
 
+// Repository fact scanner metrics.
+var (
+	RepoScanRepositories = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "repo_guard",
+			Subsystem: "repositoryscan",
+			Name:      "repositories",
+			Help:      "Repositories of a scanned organization by scan state (ready, undetermined, pending) in the current pass.",
+		},
+		[]string{"namespace", "github", "organization", "state"},
+	)
+
+	RepoScanGeneration = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "repo_guard",
+			Subsystem: "repositoryscan",
+			Name:      "completed_generation",
+			Help:      "Last completed full repository fact scan pass of an organization.",
+		},
+		[]string{"namespace", "github", "organization"},
+	)
+
+	RepoScanLastCompleted = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "repo_guard",
+			Subsystem: "repositoryscan",
+			Name:      "last_completed_timestamp_seconds",
+			Help:      "Unix time the last full repository fact scan pass of an organization completed.",
+		},
+		[]string{"namespace", "github", "organization"},
+	)
+)
+
+var repoScanStates = []string{"ready", "undetermined", "pending"}
+
+// SetRepositoryScanMetrics publishes the progress of an organization's fact scan.
+func SetRepositoryScanMetrics(scan *v1.GithubOrgRepositoryScan) {
+	if scan == nil {
+		return
+	}
+	ns, gh, org := scan.Namespace, scan.Spec.Github, scan.Spec.Organization
+	st := scan.Status
+	ready := max(st.Repositories-st.PendingRepositories-st.UndeterminedRepositories, 0)
+	for state, n := range map[string]int{"ready": ready, "undetermined": st.UndeterminedRepositories, "pending": st.PendingRepositories} {
+		RepoScanRepositories.WithLabelValues(ns, gh, org, state).Set(float64(n))
+	}
+	RepoScanGeneration.WithLabelValues(ns, gh, org).Set(float64(st.ScanGeneration))
+	if st.LastCompletedTime != nil {
+		RepoScanLastCompleted.WithLabelValues(ns, gh, org).Set(float64(st.LastCompletedTime.Unix()))
+	}
+}
+
+// DeleteRepositoryScanMetrics removes the series of a scan that no longer exists.
+// Scans are namespaced, so the namespace keeps another namespace's scan of the
+// same organization intact.
+func DeleteRepositoryScanMetrics(namespace, github, organization string) {
+	for _, state := range repoScanStates {
+		RepoScanRepositories.DeleteLabelValues(namespace, github, organization, state)
+	}
+	RepoScanGeneration.DeleteLabelValues(namespace, github, organization)
+	RepoScanLastCompleted.DeleteLabelValues(namespace, github, organization)
+}
+
 func init() {
 	ctrmetrics.Registry.MustRegister(
 		ReconcileTotal,
@@ -272,6 +335,9 @@ func init() {
 		OrgStatusPayloadBytes,
 		GithubOrganizationRulesetStatus,
 		RulesetSyncFailuresTotal,
+		RepoScanRepositories,
+		RepoScanGeneration,
+		RepoScanLastCompleted,
 	)
 }
 

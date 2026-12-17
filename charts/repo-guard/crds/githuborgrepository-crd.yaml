@@ -1,0 +1,166 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.20.1
+  name: githuborgrepositories.repo-guard.cloudoperators.dev
+spec:
+  group: repo-guard.cloudoperators.dev
+  names:
+    kind: GithubOrgRepository
+    listKind: GithubOrgRepositoryList
+    plural: githuborgrepositories
+    singular: githuborgrepository
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.organization
+      name: Org
+      type: string
+    - jsonPath: .spec.name
+      name: Repository
+      type: string
+    - jsonPath: .status.state
+      name: State
+      type: string
+    - jsonPath: .status.scanGeneration
+      name: Scan Gen
+      type: integer
+    - jsonPath: .status.lastScanTime
+      name: Last Scan
+      type: date
+    name: v1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          GithubOrgRepository holds the gathered facts of one GitHub repository. The
+          repository fact scanner creates one per repository of every organization
+          referenced by a GithubOrganizationRuleset with a repositorySelector; they are
+          owned by the organization's GithubOrgRepositoryScan and garbage-collected
+          with it.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: GithubOrgRepositorySpec identifies a repository. It is written
+              by the scanner.
+            properties:
+              github:
+                description: |-
+                  Github is the name of the (main) Github CR the organization is managed with,
+                  as referenced by GithubOrganizationRuleset.spec.github.
+                minLength: 1
+                type: string
+              name:
+                description: |-
+                  Name is the real repository name on GitHub (without the org prefix). It
+                  follows renames; the CR name does not.
+                minLength: 1
+                type: string
+              organization:
+                description: Organization is the GitHub organization that owns the
+                  repository.
+                minLength: 1
+                type: string
+              repositoryID:
+                description: RepositoryID is GitHub's immutable numeric repository
+                  id.
+                format: int64
+                minimum: 1
+                type: integer
+            required:
+            - github
+            - name
+            - organization
+            - repositoryID
+            type: object
+            x-kubernetes-validations:
+            - message: github is immutable
+              rule: self.github == oldSelf.github
+            - message: organization is immutable
+              rule: self.organization == oldSelf.organization
+            - message: repositoryID is immutable
+              rule: self.repositoryID == oldSelf.repositoryID
+          status:
+            description: GithubOrgRepositoryStatus is the observed state of a GithubOrgRepository.
+            properties:
+              facts:
+                description: |-
+                  Facts are the gathered facts. Only authoritative when State is Ready; on
+                  Undetermined (or a rate-limited pass) the previous values are kept.
+                properties:
+                  archived:
+                    description: Archived backs the archived predicate.
+                    type: boolean
+                  codeql:
+                    description: CodeQL backs the codeql predicate.
+                    type: boolean
+                  custom:
+                    additionalProperties:
+                      type: boolean
+                    description: Custom holds configured probe results keyed by probe
+                      name; backs custom:<name>.
+                    type: object
+                  ghasEnabled:
+                    description: GHASEnabled backs the ghas_enabled predicate.
+                    type: boolean
+                  hasDepUpdater:
+                    description: HasDepUpdater backs the has_dep_updater predicate.
+                    type: boolean
+                  isCode:
+                    description: IsCode backs the is_code predicate.
+                    type: boolean
+                  secretScanning:
+                    description: SecretScanning backs the secret_scanning predicate.
+                    type: boolean
+                required:
+                - archived
+                - codeql
+                - ghasEnabled
+                - hasDepUpdater
+                - isCode
+                - secretScanning
+                type: object
+              lastError:
+                description: LastError is the probe error of an Undetermined scan.
+                type: string
+              lastScanTime:
+                description: LastScanTime is when the repository was last scanned.
+                format: date-time
+                type: string
+              scanGeneration:
+                description: |-
+                  ScanGeneration is the scan pass (GithubOrgRepositoryScan generation) in
+                  which this repository was last scanned.
+                format: int64
+                type: integer
+              state:
+                description: State is the outcome of the most recent scan.
+                enum:
+                - Pending
+                - Ready
+                - Undetermined
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

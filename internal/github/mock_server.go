@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gosimple/slug"
 )
@@ -28,6 +29,45 @@ type MockConfig struct {
 	Teams    []MockTeam
 	Repos    []MockRepo
 	Rulesets []MockRuleset
+	// InstallationID is returned by GET /orgs/{org}/installation; defaults to 1.
+	InstallationID int64
+	// RateLimit, when set, lets a test exhaust the rate limit of the
+	// repository fact endpoints (see MockRateLimit).
+	RateLimit *MockRateLimit
+}
+
+// MockRateLimit simulates an exhausted GitHub primary rate limit on the
+// repository fact endpoints (/repositories/{id}, languages, code-scanning,
+// contents). The zero value is "not limited". Safe for concurrent use.
+type MockRateLimit struct {
+	mu    sync.Mutex
+	until time.Time
+}
+
+// ExhaustUntil makes the fact endpoints answer 403 rate-limit errors until t.
+func (m *MockRateLimit) ExhaustUntil(t time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.until = t
+}
+
+// exhausted reports the reset time while the limit is exhausted.
+func (m *MockRateLimit) exhausted() (time.Time, bool) {
+	if m == nil {
+		return time.Time{}, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.until, time.Now().Before(m.until)
+}
+
+// writeRateLimited answers like GitHub does when the primary rate limit is exhausted.
+func writeRateLimited(w http.ResponseWriter, reset time.Time) {
+	w.Header().Set("X-RateLimit-Limit", "5000")
+	w.Header().Set("X-RateLimit-Remaining", "0")
+	w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(reset.Unix(), 10))
+	w.Header().Set("X-RateLimit-Resource", "core")
+	writeJSONError(w, `{"message":"API rate limit exceeded for installation."}`, http.StatusForbidden)
 }
 
 // MockUser represents a GitHub user for mock purposes.
@@ -54,6 +94,8 @@ func (t MockTeam) teamType() string {
 
 // MockRepo represents a GitHub repository for mock purposes.
 type MockRepo struct {
+	// ID is the numeric repository id; defaults to 1000 + the index in MockConfig.Repos.
+	ID         int64
 	Name       string
 	Private    bool
 	Visibility string // "public", "private", or "internal"; defaults derived from Private when empty
@@ -175,6 +217,21 @@ func registerMockHandlers(mux *http.ServeMux, cfg MockConfig) {
 	// repos is a mutable copy of cfg.Repos so that POST /repos can add entries.
 	repos := make([]MockRepo, len(cfg.Repos))
 	copy(repos, cfg.Repos)
+	nextRepoID := int64(1000 + len(repos))
+	for i := range repos {
+		if repos[i].ID == 0 {
+			repos[i].ID = int64(1000 + i)
+		}
+		nextRepoID = max(nextRepoID, repos[i].ID+1)
+	}
+	lookupRepoByID := func(id int64) *MockRepo {
+		for i := range repos {
+			if repos[i].ID == id {
+				return &repos[i]
+			}
+		}
+		return nil
+	}
 
 	// lookupRepo finds a repo by name in the mutable repos slice (must be called with stateMu held).
 	lookupRepo := func(name string) *MockRepo {
@@ -247,6 +304,59 @@ func registerMockHandlers(mux *http.ServeMux, cfg MockConfig) {
 			"name":  org,
 			"type":  "Organization",
 		})
+	})
+
+	// GET /api/v3/orgs/{org}/installation – the App's installation in the org
+	mux.HandleFunc(fmt.Sprintf("/api/v3/orgs/%s/installation", org), func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		id := cfg.InstallationID
+		if id == 0 {
+			id = 1
+		}
+		writeJSON(w, map[string]any{"id": id, "account": map[string]any{"login": org}})
+	})
+
+	// GET /api/v3/repositories/{id} – repository by immutable id
+	mux.HandleFunc("/api/v3/repositories/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if reset, limited := cfg.RateLimit.exhausted(); limited {
+			writeRateLimited(w, reset)
+			return
+		}
+		id, err := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/api/v3/repositories/"), 10, 64)
+		stateMu.Lock()
+		var repo *MockRepo
+		if err == nil {
+			if found := lookupRepoByID(id); found != nil {
+				cp := *found
+				repo = &cp
+			}
+		}
+		stateMu.Unlock()
+		if repo == nil {
+			writeJSONError(w, `{"message":"Not Found"}`, http.StatusNotFound)
+			return
+		}
+		entry := map[string]any{
+			"id":         repo.ID,
+			"name":       repo.Name,
+			"full_name":  fmt.Sprintf("%s/%s", org, repo.Name),
+			"private":    repo.repoVisibility() != "public",
+			"visibility": repo.repoVisibility(),
+			"archived":   repo.Archived,
+			"disabled":   repo.Disabled,
+			"owner":      map[string]any{"login": org},
+		}
+		if sa := repo.securityAndAnalysis(); sa != nil {
+			entry["security_and_analysis"] = sa
+		}
+		writeJSON(w, entry)
 	})
 
 	// ---- app endpoints ----
@@ -745,6 +855,7 @@ func registerMockHandlers(mux *http.ServeMux, cfg MockConfig) {
 			result := make([]map[string]any, 0, len(snapshot))
 			for _, repo := range snapshot {
 				entry := map[string]any{
+					"id":         repo.ID,
 					"name":       repo.Name,
 					"private":    repo.repoVisibility() != "public",
 					"visibility": repo.repoVisibility(),
@@ -796,7 +907,8 @@ func registerMockHandlers(mux *http.ServeMux, cfg MockConfig) {
 				writeJSONError(w, `{"message":"Validation Failed","errors":[{"resource":"Repository","code":"already_exists"}]}`, http.StatusUnprocessableEntity)
 				return
 			}
-			repos = append(repos, MockRepo{Name: body.Name, Private: body.Private, Visibility: body.Visibility})
+			repos = append(repos, MockRepo{ID: nextRepoID, Name: body.Name, Private: body.Private, Visibility: body.Visibility})
+			nextRepoID++
 			stateMu.Unlock()
 			writeJSONCreated(w, map[string]any{
 				"name":       body.Name,
@@ -829,7 +941,11 @@ func registerMockHandlers(mux *http.ServeMux, cfg MockConfig) {
 		}
 		stateMu.Unlock()
 
-		switch {
+		isFactProbe := subPath == "languages" || strings.HasPrefix(subPath, "code-scanning/") || strings.HasPrefix(subPath, "contents/")
+		switch reset, limited := cfg.RateLimit.exhausted(); {
+		case isFactProbe && limited:
+			writeRateLimited(w, reset)
+
 		// Fault injection for the fact probes; must precede the real handlers.
 		case repoSnapshot != nil && repoSnapshot.ProbeFailStatus != 0 &&
 			(subPath == "languages" || strings.HasPrefix(subPath, "code-scanning/") || strings.HasPrefix(subPath, "contents/")):

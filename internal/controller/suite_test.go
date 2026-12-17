@@ -161,6 +161,8 @@ var _ = BeforeSuite(func() {
 		_, _ = fmt.Fprintf(GinkgoWriter, "GITHUB_MOCK=true: using mock GitHub server at %s\n", mockGitHubServer.URL)
 	}
 
+	startScannerMockServer()
+
 	// Start dummy external services first, because initSharedResources() consumes
 	// values from TEST_ENV (e.g. LDAP host, EMP HTTP endpoint) to build fixtures.
 	startDummyExternalSystems()
@@ -219,6 +221,8 @@ var _ = BeforeSuite(func() {
 	Expect((&StaticMemberProviderReconciler{Client: k8sManager.GetClient()}).SetupWithManager(k8sManager)).To(Succeed())
 	Expect((&ClusterStaticMemberProviderReconciler{Client: k8sManager.GetClient()}).SetupWithManager(k8sManager)).To(Succeed())
 	Expect((&GithubOrganizationRulesetReconciler{Client: k8sManager.GetClient(), MaxConcurrentReconciles: 5}).SetupWithManager(k8sManager)).To(Succeed())
+	Expect((&GithubOrgRepositoryScanSyncReconciler{Client: k8sManager.GetClient()}).SetupWithManager(k8sManager)).To(Succeed())
+	Expect((&GithubOrgRepositoryScanReconciler{Client: k8sManager.GetClient(), APIReader: k8sManager.GetAPIReader(), Options: scannerTestOptions(), MaxConcurrentReconciles: 2}).SetupWithManager(k8sManager)).To(Succeed())
 
 	started := make(chan struct{})
 	go func() {
