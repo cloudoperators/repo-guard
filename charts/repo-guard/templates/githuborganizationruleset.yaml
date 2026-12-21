@@ -17,6 +17,9 @@ metadata:
     {{- if not (kindIs "map" $ttl) }}{{- $ttl = dict -}}{{- end }}
     repo-guard.cloudoperators.dev/failedTTL: "{{ ((get $ttl "failed") | default $.Values.ttl.ruleset.failed) }}"
     repo-guard.cloudoperators.dev/completedTTL: "{{ ((get $ttl "completed") | default $.Values.ttl.ruleset.completed) }}"
+    {{- if $rs.forceRepositorySelection }}
+    repo-guard.cloudoperators.dev/forceRepositorySelection: "true"
+    {{- end }}
 spec:
   github: {{ $org.github }}
   organization: {{ $org.organization }}
@@ -62,6 +65,10 @@ spec:
       protected: {{ $rs.conditions.repositoryName.protected }}
       {{- end }}
     {{- end }}
+  {{- end }}
+  {{- if $rs.repositorySelector }}
+  repositorySelector:
+{{ toYaml $rs.repositorySelector | indent 4 }}
   {{- end }}
   {{- if $rs.rules }}
   rules:

@@ -99,6 +99,9 @@ rules:
     resources:
       - githubteamrepositories
       - githubusernames
+      # Read by the ruleset controller for repositorySelector, even with the scanner off.
+      - githuborgrepositoryscans
+      - githuborgrepositories
     verbs:
       - get
       - list

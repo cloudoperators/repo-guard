@@ -10,7 +10,7 @@ repository.
 It is **off by default**. When it is enabled but no ruleset has a
 `repositorySelector`, it makes **no GitHub API calls**.
 
-> This release gathers the facts only. Rulesets do not consume them yet.
+> Rulesets with a `repositorySelector` consume these facts. See [Repository Selector](./github-organization-ruleset.md#repository-selector).
 
 ## How it works
 

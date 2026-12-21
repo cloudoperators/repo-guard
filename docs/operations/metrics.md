@@ -45,6 +45,7 @@ Repo Guard exposes Prometheus metrics under the `repo_guard_*` namespace, a `Pod
 |---|---|---|---|
 | `repo_guard_githuborganizationruleset_status` | Gauge | `github`, `organization`, `ruleset`, `status` | One-hot gauge for the ruleset's current reconcile status (`Pending`, `Ready`, `Failed`). |
 | `repo_guard_githuborganizationruleset_sync_failures_total` | Counter | `github`, `organization`, `ruleset` | Cumulative reconcile cycles that ended in a failed state for this ruleset. |
+| `repo_guard_githuborganizationruleset_selected_repositories` | Gauge | `github`, `organization`, `ruleset`, `selection` | Repositories per `repositorySelector` outcome in the last evaluated selection: `matched`, `excluded` (by facts), `undetermined` (never excluded). Only for rulesets with a selector. |
 
 ### Repository fact scanner metrics
 

@@ -211,6 +211,46 @@ type GithubOrganizationRulesetStatus struct {
 	// Used by TTL-based requeue scheduling; updated on every Ready or dryRun result.
 	// +optional
 	LastSyncTime *metav1.Time `json:"lastSyncTime,omitempty"`
+	// RepositorySelection reports the last evaluation of spec.repositorySelector.
+	// +optional
+	RepositorySelection *RulesetRepositorySelectionStatus `json:"repositorySelection,omitzero"`
+}
+
+// RulesetRepositorySelectionStatus is the outcome of evaluating a repository selector.
+type RulesetRepositorySelectionStatus struct {
+	// ScanGeneration is the completed repository scan pass
+	// (GithubOrgRepositoryScan status.scanGeneration) the selection was computed from.
+	// +optional
+	ScanGeneration int64 `json:"scanGeneration,omitempty"`
+	// ObservedGeneration is the ruleset generation the selection was computed for.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+	// Repositories is the number of repositories in the organization.
+	// +optional
+	Repositories int `json:"repositories,omitempty"`
+	// Matched is the number of repositories whose facts satisfy the selector.
+	// +optional
+	Matched int `json:"matched,omitempty"`
+	// Undetermined is the number of repositories without authoritative facts
+	// (undetermined, not scanned yet, or missing a referenced probe). They are never excluded.
+	// +optional
+	Undetermined int `json:"undetermined,omitempty"`
+	// ExcludedRepositories are the repositories excluded because their facts do
+	// not satisfy the selector (the last accepted selection; spec exclusions are
+	// not listed). Bounded by spec.repositorySelector.maxExclusions.
+	// +optional
+	ExcludedRepositories []string `json:"excludedRepositories,omitzero"`
+	// AppliedHash identifies the ruleset payload last written to GitHub, so an
+	// unchanged selection is not written again.
+	// +optional
+	AppliedHash string `json:"appliedHash,omitempty"`
+	// Blocked explains why the last selection was refused by a guard. While
+	// set, the previous selection stays in effect.
+	// +optional
+	Blocked string `json:"blocked,omitempty"`
+	// LastEvaluationTime is when the selection was last computed.
+	// +optional
+	LastEvaluationTime *metav1.Time `json:"lastEvaluationTime,omitempty"`
 }
 
 // +kubebuilder:object:root=true

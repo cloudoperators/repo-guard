@@ -190,20 +190,27 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "ClusterStaticMemberProvider")
 		os.Exit(1)
 	}
+	var scannerOpts controller.RepoScannerOptions
+	var factsConfig *facts.Config
+	if repoScannerEnabled {
+		scannerOpts, err = repoScannerOptions(repoScannerGithubs, repoScannerChunkSize, repoScannerInterval, repoScannerFactsConfig)
+		if err != nil {
+			setupLog.Error(err, "invalid repository scanner configuration")
+			os.Exit(1)
+		}
+		factsConfig = &scannerOpts.Facts
+	}
 	if err = (&controller.GithubOrganizationRulesetReconciler{
 		Client:                  mgr.GetClient(),
 		Scheme:                  mgr.GetScheme(),
 		MaxConcurrentReconciles: maxConcurrentReconciles,
+		FactsConfig:             factsConfig,
+		APIReader:               mgr.GetAPIReader(),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "GithubOrganizationRuleset")
 		os.Exit(1)
 	}
 	if repoScannerEnabled {
-		scannerOpts, err := repoScannerOptions(repoScannerGithubs, repoScannerChunkSize, repoScannerInterval, repoScannerFactsConfig)
-		if err != nil {
-			setupLog.Error(err, "invalid repository scanner configuration")
-			os.Exit(1)
-		}
 		setupLog.Info("repository fact scanner enabled", "githubs", scannerOpts.ScannerGithubs,
 			"chunkSize", scannerOpts.ChunkSize, "interval", scannerOpts.Interval)
 		if err = (&controller.GithubOrgRepositoryScanSyncReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
