@@ -51,7 +51,7 @@ spec:
 | `bypassActors` | []BypassActor | No | Actors that may bypass this ruleset. |
 | `conditions` | Conditions | No | Narrows which refs and repositories this ruleset applies to. |
 | `rules` | Rules | No | Enforcement rules. |
-| `repositorySelector` | RepositorySelector | No | **Preview: API only.** Select target repositories by their facts instead of a static `conditions.repositoryName.include`. The controller does not act on it yet; use [`hack/factscan`](https://github.com/cloudoperators/repo-guard/tree/main/hack/factscan) to see what a selector would match. See [Repository Selector](#repository-selector). |
+| `repositorySelector` | RepositorySelector | No | Select target repositories by their facts instead of a static `conditions.repositoryName.include`. Requires the [repository fact scanner](./github-org-repository.md). Use [`hack/factscan`](https://github.com/cloudoperators/repo-guard/tree/main/hack/factscan) to preview what a selector would match. See [Repository Selector](#repository-selector). |
 
 ### BypassActor
 
@@ -107,8 +107,7 @@ spec:
 
 ### Repository Selector
 
-> **Preview.** The ruleset controller does not read `repositorySelector` yet, so setting it has no effect on GitHub.
-> If the [repository fact scanner](./github-org-repository.md) is enabled, referencing an organization from a selector starts gathering its repository facts.
+> Requires the [repository fact scanner](./github-org-repository.md). Referencing an organization from a selector starts gathering its repository facts.
 
 `repositorySelector` replaces a static `conditions.repositoryName.include` list with a predicate tree evaluated against facts gathered for every repository in the organization. The two are mutually exclusive: admission rejects a selector together with a non-empty `conditions.repositoryName.include`. `conditions.repositoryName.exclude` and `conditions.refName` can still be used.
 
@@ -174,6 +173,47 @@ probes:
 
 A JSON probe is false when the file is missing, is not valid JSON, lacks the path, or holds a different value. A file too large for the Contents API (> 1 MB) is undetermined.
 
+#### Targeting
+
+The controller never lists the matching repositories. It targets everything and excludes the repositories that **definitely** do not match:
+
+- `conditions.repositoryName.include` is `["~ALL"]`.
+- `conditions.repositoryName.exclude` is the sorted union of the spec's `conditions.repositoryName.exclude`, `repositorySelector.exclude`, and every repository whose facts do not satisfy `match`.
+
+A repository is excluded by its facts only when its `GithubOrgRepository` is `Ready`, was scanned in the completed pass (or later), and holds every custom probe the selector references. Pending and undetermined repositories are never excluded, so they stay covered by the ruleset. So do repositories created after the last scan: `~ALL` covers them until a later pass decides otherwise. When in doubt, the ruleset applies.
+
+#### When the selection is recomputed
+
+The selection is recomputed **once per completed scan pass** (`GithubOrgRepositoryScan.status.scanGeneration`), when `.metadata.generation` changes, or when a blocked selection is forced. Facts that change in the middle of a pass, or edits to labels and status, do not trigger a recompute.
+
+The controller hashes the payload it would send and calls GitHub only when that hash differs from the last applied one (`status.repositorySelection.appliedHash`), when the ruleset does not exist yet, or when `completedTTL` expires (drift correction). A completed scan pass always gets past the `completedTTL` short-circuit, so new facts are applied without waiting for the TTL. For selector rulesets `lastSyncTime` advances only when the controller writes to GitHub, so passes that change nothing do not postpone drift correction.
+
+Removing `repositorySelector` from a ruleset clears `status.repositorySelection`, including the ratchet baseline. If it was the last selector ruleset for the organization, the organization's repository scan is deleted too. Restoring a selector later starts over: it waits for a new scan pass and usually needs the force label again.
+
+#### Guards
+
+Two guards stop a bad scan or a mistaken selector from removing many repositories from a ruleset at once. A refused selection sets `state: Failed` and `Ready=False` with reason `ExclusionGuardBlocked`. The ruleset on GitHub keeps its last applied selection.
+
+| Guard | Refuses when | Bypassed by the force label |
+|---|---|---|
+| `maxExclusions` | More than this many repositories would be excluded by their facts. | No. Raise the limit instead. |
+| `maxExclusionGrowthPercent` | One recompute would **newly** exclude more than this percentage of the organization's scanned repositories, compared with the last accepted selection. | Yes |
+
+To accept a refused selection, set the label `repo-guard.cloudoperators.dev/forceRepositorySelection: "true"`. The selection is re-evaluated at once, and the accepted list becomes the new baseline. Remove the label afterwards: while it is set, the growth guard is disabled for every later pass.
+
+The ratchet compares against the last *accepted* exclusions, so the first selection of a new ruleset usually needs the force label. Every non-matching repository counts as newly excluded then.
+
+#### Waiting for facts
+
+Until the organization's first scan pass completes, the ruleset reports `state: Pending` and `Ready=False` with reason `WaitingForRepositoryFacts`, and nothing is written to GitHub. The controller backs off, from 15s up to 5m, and also reconciles as soon as the scan completes. The same applies if the selector references a `custom:<name>` probe that is not configured.
+
+#### Recommended rollout
+
+1. Apply the ruleset with `dryRun: "true"`. The controller evaluates the selector and reports the result without calling GitHub, for example `Ready=True`, reason `DryRun`, message `dry run: 12 of 340 repositories excluded by facts, 3 undetermined`. The guards still apply.
+2. Review `status.repositorySelection.excludedRepositories`.
+3. If the guard refused, set the force label to accept the list, then remove the label.
+4. Remove `dryRun`. The accepted list carries over, so the ratchet does not fire again for the same selection.
+
 ## Status Fields
 
 | Field | Type | Description |
@@ -184,7 +224,22 @@ A JSON probe is false when the file is missing, is not valid JSON, lacks the pat
 | `state` | string | One of `Pending`, `Ready`, `Failed`. |
 | `message` | string | Human-readable description of the last reconciliation result. |
 | `lastSyncTime` | timestamp | Time of the most recent completed reconcile attempt (Ready or dryRun). Used by TTL scheduling. |
-| `conditions` | []Condition | Standard Kubernetes conditions. The `Ready` condition is set on each reconcile. |
+| `conditions` | []Condition | Standard Kubernetes conditions. The `Ready` condition is set on each reconcile. Selector-specific reasons: `WaitingForRepositoryFacts`, `ExclusionGuardBlocked`, `DryRun`. |
+| `repositorySelection` | object | Set only for rulesets with a `repositorySelector`. See below. |
+
+`status.repositorySelection`:
+
+| Field | Type | Description |
+|---|---|---|
+| `scanGeneration` | integer | Scan pass the selection was computed from. |
+| `observedGeneration` | integer | `.metadata.generation` the selection was computed for. |
+| `repositories` | integer | Scanned repositories in the organization. |
+| `matched` | integer | Repositories whose facts satisfy `match`. |
+| `undetermined` | integer | Repositories without authoritative facts (never excluded). |
+| `excludedRepositories` | []string | Last accepted fact-based exclusions. The ratchet baseline. Does not include the static `exclude` lists. |
+| `appliedHash` | string | Hash of the payload last written to GitHub. |
+| `blocked` | string | Why the latest selection was refused. Empty when accepted. |
+| `lastEvaluationTime` | timestamp | When the selection was last recomputed. |
 
 ## Lifecycle
 
@@ -202,6 +257,7 @@ Labels on the CR control mutation and lifecycle behaviour. These are set by the 
 | `repo-guard.cloudoperators.dev/removeRuleset` | `"true"` / `"false"` | `"true"` (delete on removal) | `"false"` (orphan) | When `"false"` the controller removes the finalizer on CR deletion without deleting the ruleset from GitHub (orphan). |
 | `repo-guard.cloudoperators.dev/dryRun` | `"true"` / `"false"` | `"false"` | `"false"` | When `"true"` all GitHub mutations (create, update, delete) are skipped. The CR reaches Ready state without any API calls. |
 | `repo-guard.cloudoperators.dev/completedTTL` | duration string (e.g. `"72h"`) | unset | `"72h"` | When set, the controller re-reconciles (drift-corrects) the ruleset after this duration. Uses `status.lastSyncTime` as the clock so consecutive same-state reconciles each get a fresh full interval. |
+| `repo-guard.cloudoperators.dev/forceRepositorySelection` | `"true"` | unset | unset | Accept a repository selection refused by `maxExclusionGrowthPercent`. Does not bypass `maxExclusions`. Remove it after use. |
 | `repo-guard.cloudoperators.dev/failedTTL` | duration string (e.g. `"24h"`) | unset | `"24h"` | When set and the CR is in `Failed` state, the controller retries on a fixed schedule instead of exponential backoff. |
 
 > **Controller vs Helm defaults**: When labels are absent the controller behaves as if `addRuleset="true"` and `removeRuleset="true"` — manually applied CRs without these labels will actively manage and delete GitHub rulesets. The Helm chart flips both to `"false"` as a safe default so operators must explicitly opt in. Always set these labels when applying CRs outside Helm.
@@ -250,6 +306,25 @@ githubOrganizations:
             requireLastPushApproval: true
             requiredApprovingReviewCount: 1
             requiredReviewThreadResolution: false
+```
+
+`repositorySelector` is passed through as is, in place of `conditions.repositoryName.include`. Set `forceRepositorySelection: true` on the entry to add the force label, and remove it again after the selection is accepted:
+
+```yaml
+rulesets:
+  - name: Protect code repositories
+    dryRun: "true"
+    conditions:
+      refName:
+        include: ["~DEFAULT_BRANCH"]
+    repositorySelector:
+      match:
+        allOf:
+          - predicate: is_code
+          - not: { predicate: archived }
+    # forceRepositorySelection: true
+    rules:
+      nonFastForward: true
 ```
 
 The Helm chart generates a `GithubOrganizationRuleset` CR named `<github>--<organization>--<ruleset-name-slug>` (e.g. `wdf--sap-cloud-infrastructure--protect-default-branch`) for each entry.

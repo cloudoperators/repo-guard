@@ -1007,6 +1007,7 @@ cmd_test() {
   run_provider_scenarios
   run_repository_scenarios
   run_ruleset_scenario
+  run_selector_dryrun_scenario
 
   # All steps completed successfully — clear failure trap and print success summary
   trap - ERR
@@ -1952,6 +1953,160 @@ EOF
   done
 
   log_observe "Ruleset scenario completed ✓"
+}
+
+# ------------------------------
+# Repository selector scenario (dry run)
+# ------------------------------
+# Applies a dryRun GithubOrganizationRuleset with a repositorySelector and checks
+# the full fact-based flow without writing to GitHub:
+#   scanner creates the org's GithubOrgRepositoryScan and GithubOrgRepository CRs
+#   -> the ruleset waits (WaitingForRepositoryFacts) until a pass completes
+#   -> the growth ratchet (maxExclusionGrowthPercent: 0) refuses new exclusions
+#   -> the force label accepts them; Ready=True/DryRun with the selection in status
+#   -> no ruleset is created on GitHub; deleting the CR removes the scan.
+# Requires the repository fact scanner (always on in mock mode; in live mode
+# only when REPO_SCANNER_GITHUB_* credentials are in test.env).
+run_selector_dryrun_scenario() {
+  ensure_jq
+  local NS="${NAMESPACE}" ORG GITHUB_NAME
+  ORG=$(read_env_var ORGANIZATION)
+  GITHUB_NAME=$(get_github_name "${NS}")
+  if ! kubectl -n "${NS}" get deploy -o json | jq -e '[.items[].spec.template.spec.containers[].args[]?] | index("--repo-scanner-enabled")' >/dev/null; then
+    log_info "Repository selector scenario skipped: repository fact scanner is not enabled"
+    return 0
+  fi
+
+  local SUFFIX RS_NAME RS_GITHUB_NAME
+  SUFFIX=$(tr -dc 'a-f0-9' < /dev/urandom 2>/dev/null | head -c 8 || date +%s | tail -c 8)
+  RS_NAME="e2e-selector-${SUFFIX}"
+  RS_GITHUB_NAME="e2e-selector-gh-${SUFFIX}"
+  local timeout_sec=${E2E_SELECTOR_TIMEOUT:-300} interval=${E2E_INTERVAL:-3}
+
+  section_begin "Repository selector scenario, dry run (ruleset=${RS_NAME})"
+  # shellcheck disable=SC2064
+  trap "kubectl -n '${NS}' delete githuborganizationruleset '${RS_NAME}' --ignore-not-found >/dev/null 2>&1 || true" RETURN
+
+  log_step "Applying dryRun GithubOrganizationRuleset ${RS_NAME} with repositorySelector"
+  kubectl -n "${NS}" apply -f - <<YAML
+apiVersion: repo-guard.cloudoperators.dev/v1
+kind: GithubOrganizationRuleset
+metadata:
+  name: ${RS_NAME}
+  labels:
+    repo-guard.cloudoperators.dev/dryRun: "true"
+    repo-guard.cloudoperators.dev/removeRuleset: "false"
+spec:
+  github: ${GITHUB_NAME}
+  organization: ${ORG}
+  name: ${RS_GITHUB_NAME}
+  target: branch
+  enforcement: evaluate
+  conditions:
+    refName:
+      include: ["~DEFAULT_BRANCH"]
+  repositorySelector:
+    match:
+      allOf:
+        - predicate: is_code
+        - not: { predicate: archived }
+    maxExclusionGrowthPercent: 0
+  rules:
+    nonFastForward: true
+YAML
+
+  rs_field() {
+    kubectl -n "${NS}" get githuborganizationruleset "${RS_NAME}" -o json 2>/dev/null | jq -r "$1 // empty"
+  }
+  rs_reason() { rs_field '.status.conditions[]? | select(.type=="Ready") | .reason'; }
+
+  log_expect "the selection is evaluated once the first scan pass completes"
+  local start reason seen_waiting=false
+  start=$(date +%s)
+  while true; do
+    reason=$(rs_reason)
+    [[ "$reason" == "WaitingForRepositoryFacts" ]] && seen_waiting=true
+    if [[ "$reason" == "ExclusionGuardBlocked" || "$reason" == "DryRun" ]]; then break; fi
+    if (( $(date +%s) - start >= timeout_sec )); then
+      echo "[$(ts)] ERROR: ${RS_NAME} did not evaluate its selector within ${timeout_sec}s (reason=${reason})" >&2
+      kubectl -n "${NS}" get githuborganizationruleset "${RS_NAME}" -o yaml >&2 || true
+      kubectl -n "${NS}" get githuborgrepositoryscans -o yaml >&2 || true
+      return 1
+    fi
+    sleep "$interval"
+  done
+  log_observe "reason=${reason} (saw WaitingForRepositoryFacts first: ${seen_waiting})"
+
+  local scan_json scan_gen scan_repos repo_crs
+  scan_json=$(kubectl -n "${NS}" get githuborgrepositoryscans -o json | jq --arg g "${GITHUB_NAME}" --arg o "${ORG}" \
+    '[.items[] | select(.spec.github == $g and .spec.organization == $o)][0]')
+  scan_gen=$(jq -r '.status.scanGeneration // 0' <<<"${scan_json}")
+  scan_repos=$(jq -r '.status.repositories // 0' <<<"${scan_json}")
+  repo_crs=$(kubectl -n "${NS}" get githuborgrepositories -o json | jq --arg o "${ORG}" '[.items[] | select(.spec.organization == $o)] | length')
+  if (( scan_gen < 1 )) || [[ "${repo_crs}" != "${scan_repos}" ]]; then
+    echo "[$(ts)] ERROR: scan not complete or GithubOrgRepository count mismatch (scanGeneration=${scan_gen}, repositories=${scan_repos}, CRs=${repo_crs})" >&2
+    return 1
+  fi
+  log_observe "GithubOrgRepositoryScan scanGeneration=${scan_gen}, ${repo_crs} GithubOrgRepository CRs"
+
+  if [[ "$reason" == "ExclusionGuardBlocked" ]]; then
+    log_observe "ratchet refused: $(rs_field '.status.message')"
+    log_step "Setting forceRepositorySelection=true to accept the selection"
+    kubectl -n "${NS}" label githuborganizationruleset "${RS_NAME}" repo-guard.cloudoperators.dev/forceRepositorySelection=true --overwrite >/dev/null
+    start=$(date +%s)
+    until [[ "$(rs_reason)" == "DryRun" ]]; do
+      if (( $(date +%s) - start >= timeout_sec )); then
+        echo "[$(ts)] ERROR: ${RS_NAME} did not reach DryRun after forcing (reason=$(rs_reason))" >&2
+        kubectl -n "${NS}" get githuborganizationruleset "${RS_NAME}" -o yaml >&2 || true
+        return 1
+      fi
+      sleep "$interval"
+    done
+  elif [[ "${USE_MOCK_GITHUB}" == "true" ]]; then
+    echo "[$(ts)] ERROR: expected the growth ratchet to refuse the first selection (mock repositories are not code)" >&2
+    return 1
+  fi
+
+  local excluded undetermined ruleset_id
+  excluded=$(rs_field '.status.repositorySelection.excludedRepositories | length')
+  undetermined=$(rs_field '.status.repositorySelection.undetermined')
+  ruleset_id=$(rs_field '.status.rulesetId')
+  log_observe "Ready/DryRun: $(rs_field '.status.message')"
+  if [[ "$(rs_field '.status.state')" != "Ready" || -n "${ruleset_id}" ]]; then
+    echo "[$(ts)] ERROR: expected state Ready and no rulesetId in dry run (state=$(rs_field '.status.state'), rulesetId=${ruleset_id})" >&2
+    return 1
+  fi
+  if [[ "${USE_MOCK_GITHUB}" == "true" && "${excluded:-0}" != "$(( scan_repos - ${undetermined:-0} ))" ]]; then
+    echo "[$(ts)] ERROR: expected every scanned mock repository to be excluded (excluded=${excluded}, repositories=${scan_repos}, undetermined=${undetermined})" >&2
+    return 1
+  fi
+
+  if [[ -n "${GITHUB_TOKEN:-}" && -n "${GITHUB_API:-}" ]]; then
+    log_step "Verifying no ruleset named ${RS_GITHUB_NAME} exists on GitHub"
+    if curl -sS -H "Authorization: token ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
+        "${GITHUB_API}/orgs/${ORG}/rulesets?per_page=100" | jq -e --arg n "${RS_GITHUB_NAME}" '.[]? | select(.name == $n)' >/dev/null; then
+      echo "[$(ts)] ERROR: dry run created ruleset ${RS_GITHUB_NAME} on GitHub" >&2
+      return 1
+    fi
+    log_observe "no GitHub ruleset created ✓"
+  fi
+
+  log_step "Deleting ${RS_NAME}; the scan is removed once no selector ruleset references the org"
+  kubectl -n "${NS}" delete githuborganizationruleset "${RS_NAME}" --ignore-not-found >/dev/null
+  local others
+  others=$(kubectl -n "${NS}" get githuborganizationrulesets -o json | jq '[.items[] | select(.spec.repositorySelector != null)] | length')
+  if [[ "${others}" == "0" ]]; then
+    start=$(date +%s)
+    while [[ -n "$(kubectl -n "${NS}" get githuborgrepositoryscans -o name 2>/dev/null)" ]]; do
+      if (( $(date +%s) - start >= timeout_sec )); then
+        echo "[$(ts)] ERROR: GithubOrgRepositoryScan was not removed after the last selector ruleset was deleted" >&2
+        return 1
+      fi
+      sleep "$interval"
+    done
+    log_observe "GithubOrgRepositoryScan removed ✓"
+  fi
+  section_end
 }
 
 # ------------------------------

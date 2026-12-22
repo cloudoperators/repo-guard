@@ -1784,6 +1784,57 @@ spec:
                   spec that was last successfully reconciled.
                 format: int64
                 type: integer
+              repositorySelection:
+                description: RepositorySelection reports the last evaluation of spec.repositorySelector.
+                properties:
+                  appliedHash:
+                    description: |-
+                      AppliedHash identifies the ruleset payload last written to GitHub, so an
+                      unchanged selection is not written again.
+                    type: string
+                  blocked:
+                    description: |-
+                      Blocked explains why the last selection was refused by a guard. While
+                      set, the previous selection stays in effect.
+                    type: string
+                  excludedRepositories:
+                    description: |-
+                      ExcludedRepositories are the repositories excluded because their facts do
+                      not satisfy the selector (the last accepted selection; spec exclusions are
+                      not listed). Bounded by spec.repositorySelector.maxExclusions.
+                    items:
+                      type: string
+                    type: array
+                  lastEvaluationTime:
+                    description: LastEvaluationTime is when the selection was last
+                      computed.
+                    format: date-time
+                    type: string
+                  matched:
+                    description: Matched is the number of repositories whose facts
+                      satisfy the selector.
+                    type: integer
+                  observedGeneration:
+                    description: ObservedGeneration is the ruleset generation the
+                      selection was computed for.
+                    format: int64
+                    type: integer
+                  repositories:
+                    description: Repositories is the number of repositories in the
+                      organization.
+                    type: integer
+                  scanGeneration:
+                    description: |-
+                      ScanGeneration is the completed repository scan pass
+                      (GithubOrgRepositoryScan status.scanGeneration) the selection was computed from.
+                    format: int64
+                    type: integer
+                  undetermined:
+                    description: |-
+                      Undetermined is the number of repositories without authoritative facts
+                      (undetermined, not scanned yet, or missing a referenced probe). They are never excluded.
+                    type: integer
+                type: object
               rulesetId:
                 description: RulesetID is the numeric GitHub ID of the managed ruleset,
                   set once created or adopted.

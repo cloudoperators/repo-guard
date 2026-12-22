@@ -127,6 +127,24 @@ if [[ -n "${MOCK_GITHUB_V3_API_URL:-}" ]]; then
   GITHUB_PRIVATE_KEY=$(openssl genrsa 2048 2>/dev/null)
 fi
 
+# Repository fact scanner: a separate read-only GitHub App. In mock mode the
+# mock accepts any credentials, so the scanner reuses the dummy ones. In live
+# mode it is enabled only when REPO_SCANNER_* credentials are in test.env.
+REPO_SCANNER_INTEGRATION_ID=$(read_var REPO_SCANNER_GITHUB_INTEGRATION_ID)
+REPO_SCANNER_CLIENT_ID=$(read_var REPO_SCANNER_GITHUB_CLIENT_ID)
+REPO_SCANNER_CLIENT_SECRET=$(read_var REPO_SCANNER_GITHUB_CLIENT_SECRET)
+REPO_SCANNER_PRIVATE_KEY=$(read_var_multiline REPO_SCANNER_GITHUB_PRIVATE_KEY)
+if [[ -n "${MOCK_GITHUB_V3_API_URL:-}" ]]; then
+  REPO_SCANNER_INTEGRATION_ID="2"
+  REPO_SCANNER_CLIENT_ID="${GITHUB_CLIENT_ID}"
+  REPO_SCANNER_CLIENT_SECRET="${GITHUB_CLIENT_SECRET}"
+  REPO_SCANNER_PRIVATE_KEY="${GITHUB_PRIVATE_KEY}"
+fi
+REPO_SCANNER_ENABLED=false
+if [[ -n "${REPO_SCANNER_INTEGRATION_ID}" && -n "${REPO_SCANNER_PRIVATE_KEY}" ]]; then
+  REPO_SCANNER_ENABLED=true
+fi
+
 # Org and teams
 ORGANIZATION=$(read_var ORGANIZATION)
 TEAM_1=$(read_var TEAM_1)
@@ -284,6 +302,24 @@ githubs:
     clientSecret: ${GITHUB_CLIENT_SECRET}
     privateKey: |-
 $(printf "%s\n" "${GITHUB_PRIVATE_KEY}" | sed 's/^/      /')
+$( if [[ "${REPO_SCANNER_ENABLED}" == "true" ]]; then
+    printf "%s\n" \
+"  - name: com-scanner" \
+"    webURL: ${GITHUB_WEB_URL}" \
+"    v3APIURL: ${GITHUB_V3_API_URL}" \
+"    integrationID: ${REPO_SCANNER_INTEGRATION_ID}" \
+"    clientID: ${REPO_SCANNER_CLIENT_ID:-scanner}" \
+"    clientSecret: ${REPO_SCANNER_CLIENT_SECRET:-scanner}" \
+"    privateKey: |-"
+    printf "%s\n" "${REPO_SCANNER_PRIVATE_KEY}" | sed 's/^/      /'
+  fi )
+
+repoScanner:
+  enabled: ${REPO_SCANNER_ENABLED}
+  githubs:
+    com: com-scanner
+  chunkSize: 5
+  interval: 2m
 
 githubOrganizations:
   - github: com

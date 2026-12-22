@@ -263,6 +263,17 @@ perses:
 #           repositoryName:
 #             include:
 #               - "~ALL"              # ~ALL | ~PUBLIC | ~PRIVATE | ~INTERNAL | exact name or fnmatch pattern
+#         # Instead of repositoryName.include, target repositories by their scanned facts
+#         # (requires repoScanner.enabled). See docs/crds/github-organization-ruleset.md.
+#         # repositorySelector:
+#         #   match:
+#         #     allOf:
+#         #       - predicate: is_code
+#         #       - not: { predicate: archived }
+#         #   exclude: [legacy-monolith]
+#         #   maxExclusions: 1000
+#         #   maxExclusionGrowthPercent: 10
+#         # forceRepositorySelection: true  # accept a selection refused by the growth ratchet; remove after use
 #         rules:
 #           deletion: true
 #           nonFastForward: true

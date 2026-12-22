@@ -145,6 +145,9 @@ Generic HTTP provider test mode (default: dummy server):
 - To switch to the external Profiles API, explicitly opt in by setting either `E2E_USE_EXTERNAL_EMP=true` or `USE_DUMMY_EMP_HTTP=false` before running e2e commands.
 - The dummy server uses credentials from `EMP_HTTP_DUMMY_USERNAME` / `EMP_HTTP_DUMMY_PASSWORD` and overrides endpoint/test URL in generated values.
 - Static provider: user/group names for a simple membership check
+- Repository fact scanner (optional): `REPO_SCANNER_GITHUB_INTEGRATION_ID`, `REPO_SCANNER_GITHUB_CLIENT_ID`, `REPO_SCANNER_GITHUB_CLIENT_SECRET`, `REPO_SCANNER_GITHUB_PRIVATE_KEY` for a read-only scanner GitHub App
+  - When the integration ID and private key are set, the scanner is enabled and the repository selector dry-run scenario runs; otherwise that scenario is skipped
+  - In mock mode the scanner is always enabled with dummy credentials
 - Repositories: `E2E_REPO_PREFIX` (default `e2e-`), `E2E_REPO_PUBLIC`/`E2E_REPO_PRIVATE` (optional), and an optional `CUSTOM_PRIVATE_REPO_TEAM` with `CUSTOM_PRIVATE_REPO_PERMISSION`
 
 Runtime tunables:

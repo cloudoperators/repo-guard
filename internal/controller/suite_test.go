@@ -220,7 +220,7 @@ var _ = BeforeSuite(func() {
 	Expect((&ClusterGenericExternalMemberProviderReconciler{Client: k8sManager.GetClient()}).SetupWithManager(k8sManager)).To(Succeed())
 	Expect((&StaticMemberProviderReconciler{Client: k8sManager.GetClient()}).SetupWithManager(k8sManager)).To(Succeed())
 	Expect((&ClusterStaticMemberProviderReconciler{Client: k8sManager.GetClient()}).SetupWithManager(k8sManager)).To(Succeed())
-	Expect((&GithubOrganizationRulesetReconciler{Client: k8sManager.GetClient(), MaxConcurrentReconciles: 5}).SetupWithManager(k8sManager)).To(Succeed())
+	Expect((&GithubOrganizationRulesetReconciler{Client: k8sManager.GetClient(), APIReader: k8sManager.GetAPIReader(), MaxConcurrentReconciles: 5}).SetupWithManager(k8sManager)).To(Succeed())
 	Expect((&GithubOrgRepositoryScanSyncReconciler{Client: k8sManager.GetClient()}).SetupWithManager(k8sManager)).To(Succeed())
 	Expect((&GithubOrgRepositoryScanReconciler{Client: k8sManager.GetClient(), APIReader: k8sManager.GetAPIReader(), Options: scannerTestOptions(), MaxConcurrentReconciles: 2}).SetupWithManager(k8sManager)).To(Succeed())
 

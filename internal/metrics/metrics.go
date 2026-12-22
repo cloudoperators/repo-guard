@@ -283,6 +283,32 @@ var (
 
 var repoScanStates = []string{"ready", "undetermined", "pending"}
 
+// RulesetSelectedRepositories reports the last accepted repository selection of a selector ruleset.
+var RulesetSelectedRepositories = prometheus.NewGaugeVec(
+	prometheus.GaugeOpts{
+		Namespace: "repo_guard",
+		Subsystem: "githuborganizationruleset",
+		Name:      "selected_repositories",
+		Help:      "Repositories of a selector ruleset's organization by selection outcome (matched, excluded, undetermined).",
+	},
+	[]string{"github", "organization", "ruleset", "selection"},
+)
+
+var rulesetSelectionStates = []string{"matched", "excluded", "undetermined"}
+
+// SetRulesetSelectionMetrics publishes the selection of a ruleset with a repositorySelector.
+func SetRulesetSelectionMetrics(rs *v1.GithubOrganizationRuleset) {
+	sel := rs.Status.RepositorySelection
+	gh, org, name := strings.TrimSpace(rs.Spec.Github), strings.TrimSpace(rs.Spec.Organization), strings.TrimSpace(rs.Spec.Name)
+	if rs.Spec.RepositorySelector == nil || sel == nil {
+		RulesetSelectedRepositories.DeletePartialMatch(prometheus.Labels{"github": gh, "organization": org, "ruleset": name})
+		return
+	}
+	for state, n := range map[string]int{"matched": sel.Matched, "excluded": len(sel.ExcludedRepositories), "undetermined": sel.Undetermined} {
+		RulesetSelectedRepositories.WithLabelValues(gh, org, name, state).Set(float64(n))
+	}
+}
+
 // SetRepositoryScanMetrics publishes the progress of an organization's fact scan.
 func SetRepositoryScanMetrics(scan *v1.GithubOrgRepositoryScan) {
 	if scan == nil {
@@ -338,6 +364,7 @@ func init() {
 		RepoScanRepositories,
 		RepoScanGeneration,
 		RepoScanLastCompleted,
+		RulesetSelectedRepositories,
 	)
 }
 
@@ -630,5 +657,8 @@ func DeleteGithubOrganizationRulesetMetrics(github, organization, ruleset string
 		string(v1.GithubOrganizationRulesetStateFailed),
 	} {
 		GithubOrganizationRulesetStatus.DeleteLabelValues(github, organization, ruleset, st)
+	}
+	for _, st := range rulesetSelectionStates {
+		RulesetSelectedRepositories.DeleteLabelValues(github, organization, ruleset, st)
 	}
 }

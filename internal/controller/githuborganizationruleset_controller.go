@@ -16,12 +16,15 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	v1 "github.com/cloudoperators/repo-guard/api/v1"
+	"github.com/cloudoperators/repo-guard/internal/facts"
 	"github.com/cloudoperators/repo-guard/internal/github"
 	ghmetrics "github.com/cloudoperators/repo-guard/internal/metrics"
 	gogithub "github.com/google/go-github/v93/github"
@@ -53,11 +56,20 @@ type GithubOrganizationRulesetReconciler struct {
 	client.Client
 	Scheme                  *runtime.Scheme
 	MaxConcurrentReconciles int
+	// FactsConfig, when set, validates custom:<name> predicates of repository
+	// selectors against the configured probes. Set when the repository fact
+	// scanner is enabled.
+	FactsConfig *facts.Config
+	// APIReader reads bypassing the cache. Repository-selector rulesets use it
+	// to confirm a write is still needed, so a stale cache never re-sends a
+	// payload that was just applied. Optional.
+	APIReader client.Reader
 }
 
 // +kubebuilder:rbac:groups=repo-guard.cloudoperators.dev,resources=githuborganizationrulesets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=repo-guard.cloudoperators.dev,resources=githuborganizationrulesets/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=repo-guard.cloudoperators.dev,resources=githuborganizationrulesets/finalizers,verbs=update
+// +kubebuilder:rbac:groups=repo-guard.cloudoperators.dev,resources=githuborgrepositoryscans;githuborgrepositories,verbs=get;list;watch
 
 func (r *GithubOrganizationRulesetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.Result, err error) {
 	l := log.FromContext(ctx)
@@ -98,7 +110,9 @@ func (r *GithubOrganizationRulesetReconciler) Reconcile(ctx context.Context, req
 		rs.Status.ObservedGeneration == rs.Generation &&
 		rs.Labels[rulesetLabelDryRun] != rulesetLabelEnabled &&
 		rs.Labels[rulesetLabelAddRuleset] != rulesetLabelDisabled &&
-		rs.Status.LastSyncTime != nil {
+		rs.Status.LastSyncTime != nil &&
+		// A completed repository scan pass must not wait for the TTL.
+		!r.selectorFactsAdvanced(ctx, rs) {
 		ttlStr := rs.Labels[rulesetLabelCompletedTTL]
 		if ttlStr != "" {
 			if ttl, parseErr := time.ParseDuration(ttlStr); parseErr == nil && ttl > 0 {
@@ -107,6 +121,7 @@ func (r *GithubOrganizationRulesetReconciler) Reconcile(ctx context.Context, req
 					// are correct after a controller restart (succeed() is not called on
 					// this path, so the gauge would otherwise be empty until TTL expires).
 					ghmetrics.SetGithubOrganizationRulesetMetrics(rs)
+					ghmetrics.SetRulesetSelectionMetrics(rs)
 					return reconcile.Result{RequeueAfter: remaining}, nil
 				}
 			}
@@ -243,6 +258,20 @@ func (r *GithubOrganizationRulesetReconciler) Reconcile(ctx context.Context, req
 		}
 	}
 
+	if rs.Spec.RepositorySelector != nil {
+		return r.reconcileSelector(ctx, rs, rulesetProvider)
+	}
+	if rs.Status.RepositorySelection != nil {
+		// The selector was removed. Drop its state, above all appliedHash: kept,
+		// restoring the same selector later would match it and skip the write,
+		// leaving this static targeting on GitHub.
+		if err := r.updateStatusIfChanged(ctx, rs, func(s *v1.GithubOrganizationRulesetStatus) {
+			s.RepositorySelection = nil
+		}); err != nil {
+			return reconcile.Result{}, err
+		}
+	}
+
 	// Respect the dry-run label — log what would happen but skip GitHub mutations.
 	if rs.Labels[rulesetLabelDryRun] == rulesetLabelEnabled {
 		l.Info("dry-run mode: skipping GitHub ruleset mutations", "name", rs.Spec.Name)
@@ -255,14 +284,26 @@ func (r *GithubOrganizationRulesetReconciler) Reconcile(ctx context.Context, req
 		return r.succeed(ctx, rs)
 	}
 
+	desired := github.SpecToGitHub(rs.Spec)
+	if stop, res, werr := r.writeRuleset(ctx, rs, rulesetProvider, desired); stop {
+		return res, werr
+	}
+
+	return r.succeed(ctx, rs)
+}
+
+// writeRuleset adopts an existing ruleset by name, or creates or updates it.
+// stop is true when the reconcile must return res, err (requeue or failure).
+func (r *GithubOrganizationRulesetReconciler) writeRuleset(ctx context.Context, rs *v1.GithubOrganizationRuleset, rulesetProvider github.RulesetProvider, desired gogithub.RepositoryRuleset) (stop bool, res reconcile.Result, err error) {
 	// Adopt an existing ruleset by name if we don't have an ID yet.
 	if rs.Status.RulesetID == nil {
 		existing, listErr := rulesetProvider.ListAll(ctx)
 		if listErr != nil {
 			if resetAt, ok := parseGitHubRateLimitReset(listErr.Error()); ok {
-				return reconcile.Result{RequeueAfter: time.Until(resetAt) + time.Second}, nil
+				return true, reconcile.Result{RequeueAfter: time.Until(resetAt) + time.Second}, nil
 			}
-			return r.fail(ctx, rs, "list rulesets: "+listErr.Error())
+			res, err := r.fail(ctx, rs, "list rulesets: "+listErr.Error())
+			return true, res, err
 		}
 		for _, e := range existing {
 			// Only adopt org-owned rulesets — inherited enterprise rulesets
@@ -275,56 +316,56 @@ func (r *GithubOrganizationRulesetReconciler) Reconcile(ctx context.Context, req
 			}
 			// GitHub org names are case-insensitive; use EqualFold to avoid
 			// skipping adoption when the API returns a differently-cased name.
-			if !strings.EqualFold(e.GetSource(), orgName) {
+			if !strings.EqualFold(e.GetSource(), strings.TrimSpace(rs.Spec.Organization)) {
 				continue
 			}
 			id := e.GetID()
 			if updateErr := r.setRulesetID(ctx, rs, id); updateErr != nil {
-				return reconcile.Result{}, updateErr
+				return true, reconcile.Result{}, updateErr
 			}
-			l.Info("adopted existing ruleset", "rulesetID", id, "name", rs.Spec.Name)
+			log.FromContext(ctx).Info("adopted existing ruleset", "rulesetID", id, "name", rs.Spec.Name)
 			break
 		}
 	}
-
-	desired := github.SpecToGitHub(rs.Spec)
 
 	if rs.Status.RulesetID == nil {
 		// Create a new ruleset.
 		created, createErr := rulesetProvider.Create(ctx, desired)
 		if createErr != nil {
 			if resetAt, ok := parseGitHubRateLimitReset(createErr.Error()); ok {
-				return reconcile.Result{RequeueAfter: time.Until(resetAt) + time.Second}, nil
+				return true, reconcile.Result{RequeueAfter: time.Until(resetAt) + time.Second}, nil
 			}
-			return r.fail(ctx, rs, "create ruleset: "+createErr.Error())
+			res, err := r.fail(ctx, rs, "create ruleset: "+createErr.Error())
+			return true, res, err
 		}
 		id := created.GetID()
 		if updateErr := r.setRulesetID(ctx, rs, id); updateErr != nil {
-			return reconcile.Result{}, updateErr
+			return true, reconcile.Result{}, updateErr
 		}
-		l.Info("created ruleset", "rulesetID", id, "name", rs.Spec.Name)
+		log.FromContext(ctx).Info("created ruleset", "rulesetID", id, "name", rs.Spec.Name)
 	} else {
 		// Update the existing ruleset.
 		_, updateErr := rulesetProvider.Update(ctx, *rs.Status.RulesetID, desired)
 		if updateErr != nil {
 			if resetAt, ok := parseGitHubRateLimitReset(updateErr.Error()); ok {
-				return reconcile.Result{RequeueAfter: time.Until(resetAt) + time.Second}, nil
+				return true, reconcile.Result{RequeueAfter: time.Until(resetAt) + time.Second}, nil
 			}
 			// If GitHub returns 404 the ruleset was deleted externally. Clear the
 			// stored ID so the next reconcile re-adopts or re-creates it.
 			if ghErr, ok := stderrors.AsType[*gogithub.ErrorResponse](updateErr); ok && ghErr.Response != nil && ghErr.Response.StatusCode == 404 {
 				if clearErr := r.setRulesetID(ctx, rs, 0); clearErr != nil {
-					return reconcile.Result{}, clearErr
+					return true, reconcile.Result{}, clearErr
 				}
-				l.Info("ruleset no longer exists on GitHub; clearing ID to trigger re-creation", "name", rs.Spec.Name)
-				return reconcile.Result{RequeueAfter: time.Second}, nil
+				log.FromContext(ctx).Info("ruleset no longer exists on GitHub; clearing ID to trigger re-creation", "name", rs.Spec.Name)
+				return true, reconcile.Result{RequeueAfter: time.Second}, nil
 			}
-			return r.fail(ctx, rs, "update ruleset: "+updateErr.Error())
+			res, err := r.fail(ctx, rs, "update ruleset: "+updateErr.Error())
+			return true, res, err
 		}
-		l.Info("reconciled ruleset", "rulesetID", *rs.Status.RulesetID, "name", rs.Spec.Name)
+		log.FromContext(ctx).Info("reconciled ruleset", "rulesetID", *rs.Status.RulesetID, "name", rs.Spec.Name)
 	}
 
-	return r.succeed(ctx, rs)
+	return false, reconcile.Result{}, nil
 }
 
 // rulesetTTLRequeue returns a non-zero RequeueAfter based on TTL labels.
@@ -490,6 +531,9 @@ func setRulesetCondition(rs *v1.GithubOrganizationRuleset, cond metav1.Condition
 func (r *GithubOrganizationRulesetReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1.GithubOrganizationRuleset{}).
+		// A completed repository scan pass re-evaluates the organization's selector rulesets.
+		Watches(&v1.GithubOrgRepositoryScan{}, handler.EnqueueRequestsFromMapFunc(r.rulesetsForScan),
+			builder.WithPredicates(scanCompletedPredicate)).
 		WithOptions(controller.Options{MaxConcurrentReconciles: r.MaxConcurrentReconciles}).
 		Complete(r)
 }
