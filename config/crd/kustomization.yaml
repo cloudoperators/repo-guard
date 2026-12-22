@@ -17,6 +17,8 @@ resources:
 - bases/repo-guard.cloudoperators.dev_clustergenericexternalmemberproviders.yaml
 - bases/repo-guard.cloudoperators.dev_clusterstaticmemberproviders.yaml
 - bases/repo-guard.cloudoperators.dev_githuborganizationrulesets.yaml
+- bases/repo-guard.cloudoperators.dev_githuborgrepositories.yaml
+- bases/repo-guard.cloudoperators.dev_githuborgrepositoryscans.yaml
 #+kubebuilder:scaffold:crdkustomizeresource
 
 patchesStrategicMerge:

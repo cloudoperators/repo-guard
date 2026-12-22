@@ -46,6 +46,16 @@ Repo Guard exposes Prometheus metrics under the `repo_guard_*` namespace, a `Pod
 | `repo_guard_githuborganizationruleset_status` | Gauge | `github`, `organization`, `ruleset`, `status` | One-hot gauge for the ruleset's current reconcile status (`Pending`, `Ready`, `Failed`). |
 | `repo_guard_githuborganizationruleset_sync_failures_total` | Counter | `github`, `organization`, `ruleset` | Cumulative reconcile cycles that ended in a failed state for this ruleset. |
 
+### Repository fact scanner metrics
+
+Only reported for organizations the [repository fact scanner](../crds/github-org-repository.md) scans. The scanner's reconciles are also counted in the reconcile metrics above under `controller="GithubOrgRepositoryScan"` and `controller="GithubOrgRepositoryScanSync"`, and its rate-limit pauses in `repo_guard_github_ratelimit_hits_total{controller="GithubOrgRepositoryScan"}`.
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `repo_guard_repositoryscan_repositories` | Gauge | `namespace`, `github`, `organization`, `state` | Repositories in the current pass by state (`ready`, `undetermined`, `pending`). |
+| `repo_guard_repositoryscan_completed_generation` | Gauge | `namespace`, `github`, `organization` | Last completed full scan pass (`status.scanGeneration`). |
+| `repo_guard_repositoryscan_last_completed_timestamp_seconds` | Gauge | `namespace`, `github`, `organization` | Unix time the last full pass completed. Alert on `time() - this` to catch stalled scans. |
+
 ### GitHub API metrics
 
 | Metric | Type | Labels | Description |

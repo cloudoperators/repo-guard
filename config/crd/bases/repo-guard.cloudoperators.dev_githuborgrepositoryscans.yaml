@@ -1,0 +1,145 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.20.1
+  name: githuborgrepositoryscans.repo-guard.cloudoperators.dev
+spec:
+  group: repo-guard.cloudoperators.dev
+  names:
+    kind: GithubOrgRepositoryScan
+    listKind: GithubOrgRepositoryScanList
+    plural: githuborgrepositoryscans
+    singular: githuborgrepositoryscan
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.github
+      name: Github
+      type: string
+    - jsonPath: .spec.organization
+      name: Org
+      type: string
+    - jsonPath: .status.scanGeneration
+      name: Scan Gen
+      type: integer
+    - jsonPath: .status.repositories
+      name: Repos
+      type: integer
+    - jsonPath: .status.pendingRepositories
+      name: Pending
+      type: integer
+    - jsonPath: .status.rateLimitedUntil
+      name: Rate Limited Until
+      type: date
+    name: v1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          GithubOrgRepositoryScan tracks the repository fact scan of one organization.
+          The scanner creates one per (github, organization) referenced by a
+          GithubOrganizationRuleset with a repositorySelector, and deletes it (and
+          with it all GithubOrgRepository CRs of the organization) once no such
+          ruleset remains.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: GithubOrgRepositoryScanSpec identifies the organization to
+              scan.
+            properties:
+              github:
+                description: |-
+                  Github is the name of the (main) Github CR the organization is managed
+                  with, as referenced by GithubOrganizationRuleset.spec.github. The scanner
+                  itself uses the read-only Github CR mapped to it.
+                minLength: 1
+                type: string
+              organization:
+                description: Organization is the GitHub organization to scan.
+                minLength: 1
+                type: string
+            required:
+            - github
+            - organization
+            type: object
+            x-kubernetes-validations:
+            - message: spec is immutable
+              rule: self == oldSelf
+          status:
+            description: GithubOrgRepositoryScanStatus tracks scan progress for one
+              organization.
+            properties:
+              currentGeneration:
+                description: |-
+                  CurrentGeneration is the pass in progress (ScanGeneration+1 while a pass
+                  runs, equal to ScanGeneration when idle).
+                format: int64
+                type: integer
+              error:
+                description: Error is the last error that stopped scanning (configuration,
+                  listing, ...).
+                type: string
+              installationID:
+                description: InstallationID is the scanner App's installation id in
+                  the organization.
+                format: int64
+                type: integer
+              lastCompletedTime:
+                description: LastCompletedTime is when the last full pass completed.
+                format: date-time
+                type: string
+              passStartTime:
+                description: PassStartTime is when the current (or last) pass started.
+                format: date-time
+                type: string
+              pendingRepositories:
+                description: PendingRepositories is the number not yet scanned in
+                  the current pass.
+                type: integer
+              rateLimitedUntil:
+                description: RateLimitedUntil is set while scanning is paused by a
+                  GitHub rate limit.
+                format: date-time
+                type: string
+              repositories:
+                description: Repositories is the number of repositories found by the
+                  current pass.
+                type: integer
+              scanGeneration:
+                description: |-
+                  ScanGeneration is the last COMPLETED full scan pass. Every repository's
+                  facts are at least this fresh. 0 until the first pass completes.
+                format: int64
+                type: integer
+              scannerGithub:
+                description: ScannerGithub is the read-only Github CR used for scanning.
+                type: string
+              undeterminedRepositories:
+                description: UndeterminedRepositories is the number whose last scan
+                  was Undetermined.
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

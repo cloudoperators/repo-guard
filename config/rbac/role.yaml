@@ -33,6 +33,7 @@ rules:
   - githubaccountlinks
   - githuborganizationrulesets
   - githuborganizations
+  - githuborgrepositories
   - githubs
   - githubteamrepositories
   - githubteams
@@ -73,6 +74,8 @@ rules:
   - githubaccountlinks/status
   - githuborganizationrulesets/status
   - githuborganizations/status
+  - githuborgrepositories/status
+  - githuborgrepositoryscans/status
   - githubs/status
   - githubteamrepositories/status
   - githubteams/status
@@ -82,3 +85,13 @@ rules:
   - get
   - patch
   - update
+- apiGroups:
+  - repo-guard.cloudoperators.dev
+  resources:
+  - githuborgrepositoryscans
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - watch

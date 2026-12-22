@@ -4,8 +4,11 @@
 package main
 
 import (
+	"errors"
 	"flag"
+	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
@@ -26,6 +29,7 @@ import (
 
 	repoguardsapv1 "github.com/cloudoperators/repo-guard/api/v1"
 	"github.com/cloudoperators/repo-guard/internal/controller"
+	"github.com/cloudoperators/repo-guard/internal/facts"
 	//+kubebuilder:scaffold:imports
 )
 
@@ -50,6 +54,11 @@ func main() {
 	var maxConcurrentReconciles int
 	var leaderElect bool
 	var leaderElectionID string
+	var repoScannerEnabled bool
+	var repoScannerGithubs string
+	var repoScannerChunkSize int
+	var repoScannerInterval time.Duration
+	var repoScannerFactsConfig string
 
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "The address the metric endpoint binds to.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8082", "The address the probe endpoint binds to.")
@@ -57,6 +66,14 @@ func main() {
 	flag.IntVar(&maxConcurrentReconciles, "max-concurrent-reconciles", 10, "The maximum number of concurrent Reconciles which can be run.")
 	flag.BoolVar(&leaderElect, "leader-elect", false, "Enable leader election for controller manager.")
 	flag.StringVar(&leaderElectionID, "leader-election-id", "repo-guard.cloudoperators.dev", "Name of the leader election Lease resource.")
+	flag.BoolVar(&repoScannerEnabled, "repo-scanner-enabled", false,
+		"Enable the repository fact scanner for organizations referenced by a GithubOrganizationRuleset with a repositorySelector.")
+	flag.StringVar(&repoScannerGithubs, "repo-scanner-githubs", "",
+		"Comma-separated main=scanner pairs mapping each main Github CR to the read-only Github CR used for scanning, e.g. com=com-scanner.")
+	flag.IntVar(&repoScannerChunkSize, "repo-scanner-chunk-size", 50, "Repositories scanned per reconcile.")
+	flag.DurationVar(&repoScannerInterval, "repo-scanner-interval", 6*time.Hour, "Time between the end of one full scan pass and the start of the next.")
+	flag.StringVar(&repoScannerFactsConfig, "repo-scanner-facts-config", "",
+		"Path to the facts config (nonCodeLanguages, probes). Built-in defaults when empty.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -181,6 +198,28 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "GithubOrganizationRuleset")
 		os.Exit(1)
 	}
+	if repoScannerEnabled {
+		scannerOpts, err := repoScannerOptions(repoScannerGithubs, repoScannerChunkSize, repoScannerInterval, repoScannerFactsConfig)
+		if err != nil {
+			setupLog.Error(err, "invalid repository scanner configuration")
+			os.Exit(1)
+		}
+		setupLog.Info("repository fact scanner enabled", "githubs", scannerOpts.ScannerGithubs,
+			"chunkSize", scannerOpts.ChunkSize, "interval", scannerOpts.Interval)
+		if err = (&controller.GithubOrgRepositoryScanSyncReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+			setupLog.Error(err, "unable to create controller", "controller", "GithubOrgRepositoryScanSync")
+			os.Exit(1)
+		}
+		if err = (&controller.GithubOrgRepositoryScanReconciler{
+			Client:                  mgr.GetClient(),
+			Options:                 scannerOpts,
+			APIReader:               mgr.GetAPIReader(),
+			MaxConcurrentReconciles: maxConcurrentReconciles,
+		}).SetupWithManager(mgr); err != nil {
+			setupLog.Error(err, "unable to create controller", "controller", "GithubOrgRepositoryScan")
+			os.Exit(1)
+		}
+	}
 	//+kubebuilder:scaffold:builder
 
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
@@ -197,4 +236,43 @@ func main() {
 		setupLog.Error(err, "problem running manager")
 		os.Exit(1)
 	}
+}
+
+// repoScannerOptions parses and validates the repository scanner flags.
+func repoScannerOptions(githubs string, chunkSize int, interval time.Duration, factsConfig string) (controller.RepoScannerOptions, error) {
+	opts := controller.RepoScannerOptions{
+		ScannerGithubs: map[string]string{},
+		ChunkSize:      chunkSize,
+		Interval:       interval,
+		Facts:          facts.DefaultConfig(),
+	}
+	for pair := range strings.SplitSeq(githubs, ",") {
+		pair = strings.TrimSpace(pair)
+		if pair == "" {
+			continue
+		}
+		main, scanner, ok := strings.Cut(pair, "=")
+		main, scanner = strings.TrimSpace(main), strings.TrimSpace(scanner)
+		if !ok || main == "" || scanner == "" {
+			return opts, fmt.Errorf("--repo-scanner-githubs: %q is not a main=scanner pair", pair)
+		}
+		if main == scanner {
+			return opts, fmt.Errorf("--repo-scanner-githubs: %q must map to a separate read-only Github CR", main)
+		}
+		opts.ScannerGithubs[main] = scanner
+	}
+	if len(opts.ScannerGithubs) == 0 {
+		return opts, errors.New("--repo-scanner-githubs is required when the repository scanner is enabled")
+	}
+	if chunkSize <= 0 || interval <= 0 {
+		return opts, errors.New("--repo-scanner-chunk-size and --repo-scanner-interval must be positive")
+	}
+	if factsConfig != "" {
+		cfg, err := facts.LoadConfig(factsConfig)
+		if err != nil {
+			return opts, err
+		}
+		opts.Facts = cfg
+	}
+	return opts, nil
 }

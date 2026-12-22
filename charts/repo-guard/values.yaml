@@ -24,6 +24,31 @@ manager:
     enabled: false
     minAvailable: 1
 
+## Repository fact scanner. Gathers per-repository facts (GithubOrgRepository CRs)
+## for organizations referenced by a GithubOrganizationRuleset with a
+## repositorySelector. No selector rulesets => no GitHub calls.
+repoScanner:
+  enabled: false
+  # Maps each main Github CR (the rulesets' spec.github) to a separate
+  # read-only scanner Github CR (declare it under `githubs` like any other).
+  # The scanner App only needs read access: Metadata, Contents, Administration
+  # (security settings) and Code scanning alerts.
+  githubs: {}
+  #  com: com-scanner
+  # Repositories scanned per reconcile.
+  chunkSize: 50
+  # Time between the end of one full scan pass and the start of the next.
+  interval: 6h
+  # Facts configuration (optional). Omit nonCodeLanguages to keep the defaults.
+  facts: {}
+  #  probes:
+  #    - name: codeowners
+  #      path: .github/CODEOWNERS
+  #    - name: review-bot
+  #      path: .bot/config.json
+  #      jsonPath: features.review.enabled
+  #      equals: true
+
 ## Global TTL defaults used by templates when org/team-specific overrides are not provided
 ttl:
   team:

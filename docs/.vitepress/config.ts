@@ -34,6 +34,7 @@ export default withMermaid(defineConfig({
           { text: 'GithubTeam', link: '/crds/github-team' },
           { text: 'GithubTeamRepository', link: '/crds/github-team-repository' },
           { text: 'GithubAccountLink', link: '/crds/github-account-link' },
+          { text: 'GithubOrgRepository', link: '/crds/github-org-repository' },
           { text: 'Member Providers', link: '/crds/member-providers' },
         ],
       },

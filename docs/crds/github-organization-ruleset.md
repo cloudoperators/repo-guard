@@ -107,8 +107,8 @@ spec:
 
 ### Repository Selector
 
-> **Preview.** This release adds the API, its admission validation, and the fact engine.
-> The controller does not read `repositorySelector` yet, so setting it has no effect on GitHub.
+> **Preview.** The ruleset controller does not read `repositorySelector` yet, so setting it has no effect on GitHub.
+> If the [repository fact scanner](./github-org-repository.md) is enabled, referencing an organization from a selector starts gathering its repository facts.
 
 `repositorySelector` replaces a static `conditions.repositoryName.include` list with a predicate tree evaluated against facts gathered for every repository in the organization. The two are mutually exclusive: admission rejects a selector together with a non-empty `conditions.repositoryName.include`. `conditions.repositoryName.exclude` and `conditions.refName` can still be used.
 

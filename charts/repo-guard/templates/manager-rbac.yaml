@@ -67,6 +67,32 @@ rules:
       - patch
       - update
 
+  {{- if .Values.repoScanner.enabled }}
+  # Repository fact scanner
+  - apiGroups:
+      - repo-guard.cloudoperators.dev
+    resources:
+      - githuborgrepositoryscans
+      - githuborgrepositories
+    verbs:
+      - create
+      - delete
+      - get
+      - list
+      - patch
+      - update
+      - watch
+  - apiGroups:
+      - repo-guard.cloudoperators.dev
+    resources:
+      - githuborgrepositoryscans/status
+      - githuborgrepositories/status
+    verbs:
+      - get
+      - patch
+      - update
+  {{- end }}
+
   # Read-only repoguard resources
   - apiGroups:
       - repo-guard.cloudoperators.dev

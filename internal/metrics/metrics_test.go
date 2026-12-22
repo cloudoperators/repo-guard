@@ -277,3 +277,27 @@ func TestObserveRateLimitHit_ZeroBackoff(t *testing.T) {
 		}
 	}
 }
+
+// Scans are namespaced: two namespaces can scan the same organization, and
+// deleting one scan must not remove the other's series.
+func TestRepositoryScanMetricsAreKeptPerNamespace(t *testing.T) {
+	scan := func(ns string) *v1.GithubOrgRepositoryScan {
+		return &v1.GithubOrgRepositoryScan{
+			ObjectMeta: metav1.ObjectMeta{Namespace: ns},
+			Spec:       v1.GithubOrgRepositoryScanSpec{Github: "gh-ns", Organization: "org-ns"},
+			Status: v1.GithubOrgRepositoryScanStatus{
+				ScanGeneration: 4, Repositories: 3,
+				LastCompletedTime: &metav1.Time{Time: time.Unix(1_700_000_000, 0)},
+			},
+		}
+	}
+	SetRepositoryScanMetrics(scan("a"))
+	SetRepositoryScanMetrics(scan("b"))
+	t.Cleanup(func() { DeleteRepositoryScanMetrics("b", "gh-ns", "org-ns") })
+
+	DeleteRepositoryScanMetrics("a", "gh-ns", "org-ns")
+
+	assert.False(t, RepoScanGeneration.DeleteLabelValues("a", "gh-ns", "org-ns"), "namespace a's series is gone")
+	assert.InDelta(t, 4, testutil.ToFloat64(RepoScanGeneration.WithLabelValues("b", "gh-ns", "org-ns")), 0)
+	assert.InDelta(t, 1_700_000_000, testutil.ToFloat64(RepoScanLastCompleted.WithLabelValues("b", "gh-ns", "org-ns")), 0)
+}
