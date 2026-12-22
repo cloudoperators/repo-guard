@@ -51,6 +51,7 @@ spec:
 | `bypassActors` | []BypassActor | No | Actors that may bypass this ruleset. |
 | `conditions` | Conditions | No | Narrows which refs and repositories this ruleset applies to. |
 | `rules` | Rules | No | Enforcement rules. |
+| `repositorySelector` | RepositorySelector | No | **Preview: API only.** Select target repositories by their facts instead of a static `conditions.repositoryName.include`. The controller does not act on it yet; use [`hack/factscan`](https://github.com/cloudoperators/repo-guard/tree/main/hack/factscan) to see what a selector would match. See [Repository Selector](#repository-selector). |
 
 ### BypassActor
 
@@ -103,6 +104,75 @@ spec:
 | `requireLastPushApproval` | bool | Require approval of the most recent push. |
 | `requiredApprovingReviewCount` | integer | Number of required approvals (0–10). |
 | `requiredReviewThreadResolution` | bool | Require all review threads to be resolved. |
+
+### Repository Selector
+
+> **Preview.** This release adds the API, its admission validation, and the fact engine.
+> The controller does not read `repositorySelector` yet, so setting it has no effect on GitHub.
+
+`repositorySelector` replaces a static `conditions.repositoryName.include` list with a predicate tree evaluated against facts gathered for every repository in the organization. The two are mutually exclusive: admission rejects a selector together with a non-empty `conditions.repositoryName.include`. `conditions.repositoryName.exclude` and `conditions.refName` can still be used.
+
+```yaml
+spec:
+  repositorySelector:
+    match:
+      allOf:
+        - predicate: is_code
+        - not: { predicate: archived }
+        - predicate: has_dep_updater
+        - anyOf:
+            - predicate: codeql
+            - predicate: custom:review-bot
+    exclude:
+      - legacy-monolith
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `match` | RepoCondition | Predicate tree a repository must satisfy to be included. |
+| `exclude` | []string | Repository names that are always excluded, whatever their facts (max 2000). |
+| `maxExclusions` | integer | Refuse to write if more than this many repositories would be excluded by their facts (1–2000, default `1000`). |
+| `maxExclusionGrowthPercent` | integer | Refuse to write if one recompute would newly exclude more than this percentage of the organization's repositories, unless forced (0–100, default `10`). |
+
+Each `RepoCondition` node sets **exactly one** of `allOf`, `anyOf` (up to 8 children each), `not`, or `predicate`. Trees are at most 4 levels deep; the deepest level allows only `predicate` or `not: <predicate>`.
+
+#### Predicates
+
+| Predicate | True when | GitHub App read access needed |
+|---|---|---|
+| `is_code` | The detected languages include at least one language outside the configured non-code list. | Metadata |
+| `archived` | The repository is archived. | Metadata |
+| `has_dep_updater` | A Dependabot (`.github/dependabot.y[a]ml`) or Renovate config file exists. | Contents |
+| `secret_scanning` | Secret scanning is enabled. | Administration (security settings) |
+| `ghas_enabled` | GitHub Advanced Security is enabled. | Administration (security settings) |
+| `codeql` | CodeQL default setup is configured, or a `*codeql*` workflow exists **and** at least one CodeQL analysis has run (analyses from other tools, such as a Semgrep SARIF upload, do not count). | Contents, Code scanning alerts |
+| `custom:<name>` | The operator-configured probe `<name>` is true (see below). | Contents |
+
+Admission only checks that a predicate is a built-in name or has the shape `custom:<name>` (`<name>` a lowercase DNS label). Whether the named probe is configured is checked when the selector is evaluated.
+
+Facts are fail-safe. A GitHub `404` means "absent" (false). Any other error (403, 5xx, rate limit) makes the repository *undetermined*, and undetermined repositories are never excluded.
+
+#### Facts configuration
+
+The non-code language list and the custom probes are operator configuration, not part of the CR:
+
+```yaml
+# Optional. Replaces the built-in list when set; omit it to keep the defaults.
+nonCodeLanguages: [Markdown, Text, HTML, CSS, YAML, JSON, TOML, XML, CSV, Dockerfile,
+                   HCL, Makefile, Jsonnet, Mustache, Smarty, Gherkin, reStructuredText,
+                   Shell, Jupyter Notebook]
+probes:
+  # "file exists"
+  - name: codeowners
+    path: .github/CODEOWNERS
+  # "JSON path equals value"
+  - name: review-bot
+    path: .bot/config.json
+    jsonPath: features.review.enabled   # dot-separated; numeric segments index arrays
+    equals: true                        # any JSON value, including null
+```
+
+A JSON probe is false when the file is missing, is not valid JSON, lacks the path, or holds a different value. A file too large for the Contents API (> 1 MB) is undetermined.
 
 ## Status Fields
 
